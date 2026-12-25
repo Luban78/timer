@@ -10,7 +10,7 @@
 
   <link rel="manifest" href="manifest.json">
   
-  <link rel="stylesheet" href="style.css?v=v28-fullscreen-variant-editor">
+  <link rel="stylesheet" href="style.css?v=v32-session-history">
   
   <link rel="stylesheet" href="settingsFix.css?v=1">
   <link rel="stylesheet" href="statsFix.css?v=30">
@@ -206,6 +206,7 @@
 <div id="screen-menu-dropdown" class="screen-menu-dropdown" aria-label="Výběr obrazovky">
   <button id="nav-timer" type="button">Timer</button>
   <button id="nav-stats" type="button">Statistiky</button>
+  <button id="nav-session-history" type="button">Graf a historie</button>
   <button id="nav-settings" type="button">Nastavení</button>
   <button id="nav-session-panel-toggle" type="button" aria-pressed="true">PLL/OLL panel: SESSION</button>
 </div>
@@ -422,6 +423,9 @@
   </div>
 </div>
 
+<!-- ===== V32 GRAF A HISTORIE RELACE ===== -->
+<section id="session-history-screen" aria-label="Graf a historie relace" hidden></section>
+
 <!-- ===== DETAIL SOLVE ===== -->
 <div id="solve-detail" class="detail-modal">
   <div class="detail-box">
@@ -620,6 +624,10 @@
       <span>Odznaky</span>
     </button>
     
+    <button id="openSessionHistoryStats" class="stats-nav-card" type="button">
+      <span class="stats-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 19V5M3 19h18M6 9l4 4 4-5 6 3"></path></svg></span>
+      <span>Graf a historie relace</span>
+    </button>
     <button id="openHistoryStats" class="stats-nav-card" type="button">
       <span class="stats-nav-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24">
@@ -1139,7 +1147,7 @@
   </div>
 </div>
 <script src="appDialog.js?v=1"></script>
-<script type="module" src="./app.js?v=trainer-v31-voice-coach"></script>
+<script type="module" src="./app.js?v=trainer-v32-session-history"></script>
 <script src="statsNavigation.js?v=32"></script>
 <script src="statsHistory.js?v=3"></script>
 <script src="screenHeaders.js?v=clean-1"></script>

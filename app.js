@@ -91,6 +91,10 @@ import { resetStatsUI, clearCanvas, showRecord } from "./ui.js";
 import { initAudio, beep, playErrorSound } from "./sound.js";
 import { drawGraph, resizeGraphCanvas } from "./graph.js";
 import { renderHistory } from "./history.js";
+import {
+  sessionRows, matchesScope, reconcileSessions, linkedSolve,
+  withoutSessionRows, createSessionHistory
+} from "./sessionHistory.js?v=32";
 import { loadSolves, saveSolves, loadProfile, saveProfile } from "./storage.js";
 import { connectCube } from "./cubeConnection.js?v=14";
 import { pllAlgs, ollAlgs, getActivePllAlg, getActiveOllAlg } from "./algorithms.js?v=variant-edit-v28";
@@ -650,26 +654,7 @@ let pllOllSessionPanelEnabled = localStorage.getItem(PLL_OLL_SESSION_PANEL_KEY) 
 
 function nactiStatistikyRelace() {
   try {
-    const data = JSON.parse(localStorage.getItem(RELACE_STORAGE_KEY) || "[]");
-    if (!Array.isArray(data)) return [];
-
-    return data
-      .map(pokus => ({
-        cas: Number(pokus?.cas),
-        tps: Number(pokus?.tps),
-        rezim: typeof pokus?.rezim === "string" ? pokus.rezim : "",
-        alg: typeof pokus?.alg === "string" ? pokus.alg : "",
-        solveId: Number.isFinite(Number(pokus?.solveId)) ? Number(pokus.solveId) : null
-      }))
-      .filter(pokus => Number.isFinite(pokus.cas) && pokus.cas > 0)
-      .map(pokus => ({
-        cas: pokus.cas,
-        tps: Number.isFinite(pokus.tps) ? pokus.tps : 0,
-        rezim: pokus.rezim,
-        alg: pokus.alg,
-        solveId: pokus.solveId
-      }))
-      .slice(0, 1200);
+    return sessionRows(JSON.parse(localStorage.getItem(RELACE_STORAGE_KEY) || "[]"));
   } catch (error) {
     console.warn("Session historii se nepodařilo načíst:", error);
     return [];
@@ -681,10 +666,100 @@ function ulozStatistikyRelace() {
     localStorage.setItem(RELACE_STORAGE_KEY, JSON.stringify(pokusyRelace));
   } catch (error) {
     console.warn("Session historii se nepodařilo uložit:", error);
+    showNotice("Úložiště", "Nový čas je zatím jen v paměti. Uvolni místo v historii, aby se uložil i po vypnutí aplikace.", "danger", "!");
   }
 }
 
 let pokusyRelace = nactiStatistikyRelace();
+let sessionHistoryUI = null;
+let sessionReturnScreen = "timer";
+
+// Oba existující klíče zůstanou zachovány. Při neúspěchu zápisu vracíme
+// původní hodnoty, aby mazání nikdy nezůstalo jen v jedné z historií.
+function persistSessionPair(rows, details) {
+  const keys = [RELACE_STORAGE_KEY, "mg3i_solves"];
+  const before = keys.map(key => localStorage.getItem(key));
+  const values = [JSON.stringify(rows), JSON.stringify(details)];
+  try {
+    keys.forEach((key, index) => {
+      if (before[index] !== values[index]) localStorage.setItem(key, values[index]);
+    });
+  } catch (error) {
+    keys.forEach((key, index) => {
+      try {
+        if (localStorage.getItem(key) === before[index]) return;
+        if (before[index] === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, before[index]);
+      } catch (rollbackError) {
+        console.error("Obnovení historie selhalo:", rollbackError);
+      }
+    });
+    throw error;
+  }
+  pokusyRelace = rows;
+  savedSolves = details;
+}
+
+function migrateSessionHistory(details = savedSolves) {
+  const merged = reconcileSessions(pokusyRelace, details);
+  persistSessionPair(merged.rows, merged.details);
+}
+
+function showSessionSolve(pokus) {
+  const solve = najdiUlozenySolveProRelaci(pokus);
+  if (solve) showSolveDetail(solve);
+  else showNotice("Detail není dostupný",
+    "Tento čas je v historii, ale jeho původní Smart Cube detail už nebyl uložen.", "info", "i");
+}
+
+async function deleteSessionRows(items, all, scopeName) {
+  if (isSolving) return;
+  const ok = await askUser(
+    all ? "Smazat session" : "Smazat čas",
+    all
+      ? `Opravdu smazat všech ${items.length} solve v relaci ${scopeName}? Ostatní režimy a algoritmy zůstanou zachovány.`
+      : `Smazat čas ${formatCasRelace(items[0].cas)} s z relace ${scopeName}?`,
+    "danger", "Smazat"
+  );
+  if (!ok || isSolving) return;
+  const next = withoutSessionRows(pokusyRelace, savedSolves, items);
+  try {
+    persistSessionPair(next.rows, next.details);
+  } catch (error) {
+    console.error("Mazání historie selhalo:", error);
+    showNotice("Mazání se nepodařilo", "Časy se nepodařilo bezpečně uložit. Zkus to znovu po uvolnění místa.", "danger", "!");
+    return;
+  }
+  vykresliStatistikyRelace();
+  refreshAll();
+}
+
+function openSessionHistory() {
+  if (isSolving) {
+    showNotice("Probíhá solve", "Nejprve dokonči aktuální pokus.", "info", "i");
+    return;
+  }
+  if (!sessionHistoryUI) {
+    sessionHistoryUI = createSessionHistory({
+      root: document.getElementById("session-history-screen"),
+      getRows: () => pokusyRelace,
+      getAlgorithms: mode => mode === "wca" ? [] : Object.keys(mode === "pll" ? ziskejViditelnaPllAlgs() : ollAlgs),
+      average: spocitejPrumerRelace,
+      format: formatCasRelace,
+      onClose: () => {
+        showScreen(sessionReturnScreen);
+      },
+      onDetail: showSessionSolve,
+      onDelete: deleteSessionRows
+    });
+  }
+  sessionReturnScreen = activeScreen;
+  document.body.classList.remove("menu-open");
+  topMenuWrap?.classList.remove("open");
+  showScreen("session");
+  sessionHistoryUI.open(puzzleMode, currentAlgorithmName);
+}
+
 let relaceSeznamEl = null;
 let relacePocetEl = null;
 let relaceTitleEl = null;
@@ -707,24 +782,7 @@ function formatCasRelace(cas) {
 }
 
 function ziskejAktivniPokusyRelace() {
-  if (puzzleMode === "wca") {
-    // Záznamy z V18/V19 ještě neměly režim ani název.
-    // V té době se panel používal primárně pro WCA, proto je při migraci
-    // zobrazíme pouze ve WCA a nemícháme je do statistik PLL/OLL.
-    return pokusyRelace.filter(pokus =>
-      pokus.rezim === "wca" ||
-      pokus.alg === "WCA 3x3" ||
-      (!pokus.rezim && !pokus.alg)
-    );
-  }
-
-  const alg = String(currentAlgorithmName || "").trim();
-  if (!alg || alg === "Nevybráno") return [];
-
-  return pokusyRelace.filter(pokus =>
-    pokus.rezim === puzzleMode &&
-    pokus.alg === alg
-  );
+  return pokusyRelace.filter(pokus => matchesScope(pokus, puzzleMode, currentAlgorithmName));
 }
 
 function spocitejPrumerRelace(casy) {
@@ -773,25 +831,7 @@ function vykresliHodnotuRelace(element, hodnota) {
 }
 
 function najdiUlozenySolveProRelaci(pokus) {
-  if (!pokus) return null;
-
-  if (pokus.solveId != null) {
-    const podleId = savedSolves.find(solve => Number(solve?.id) === Number(pokus.solveId));
-    if (podleId) return podleId;
-  }
-
-  // Migrace starších SESSION záznamů, které ještě solveId neměly.
-  // Hledáme stejný algoritmus/režim a čas s přesností uloženého setinového času.
-  const alg = String(pokus.alg || "").trim();
-  const cas = Number(pokus.cas);
-  const kandidati = savedSolves.filter(solve => {
-    const solveAlg = String(solve?.algorithm || "").trim();
-    const casShoda = Math.abs(Number(solve?.time) - cas) < 0.011;
-    const algShoda = !alg || solveAlg === alg || (pokus.rezim === "wca" && solveAlg === "WCA 3x3");
-    return casShoda && algShoda;
-  });
-
-  return kandidati[0] || null;
+  return linkedSolve(pokus, savedSolves);
 }
 
 function vykresliStatistikyRelace() {
@@ -895,11 +935,11 @@ function pridejPokusDoRelace(cas, tps = 0, solveId = null) {
     tps: Number.isFinite(Number(tps)) ? Number(tps) : 0,
     rezim: puzzleMode,
     alg: currentAlgorithmName || (puzzleMode === "wca" ? "WCA 3x3" : ""),
-    solveId: Number.isFinite(Number(solveId)) ? Number(solveId) : null
+    solveId: solveId != null && Number.isFinite(Number(solveId)) ? Number(solveId) : null,
+    date: new Date().toLocaleString("cs-CZ")
   });
 
-  // Uchováváme dost dlouhou persistentní relaci i pro střídání více PLL/OLL.
-  pokusyRelace = pokusyRelace.slice(0, 1200);
+  // Historie časů se od V32 automaticky nezkracuje.
   ulozStatistikyRelace();
   vykresliStatistikyRelace();
 }
@@ -971,6 +1011,17 @@ function vytvorLegacyTrainingPanel() {
   tpsDiv.insertAdjacentElement("afterend", panel);
 
   legacyRelaceCountEl = document.getElementById("legacy-session-count");
+  const countBox = legacyRelaceCountEl?.parentElement;
+  if (countBox) {
+    countBox.classList.add("session-history-shortcut");
+    countBox.setAttribute("role", "button");
+    countBox.tabIndex = 0;
+    countBox.title = "Graf a historie";
+    countBox.onclick = openSessionHistory;
+    countBox.onkeydown = e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSessionHistory(); }
+    };
+  }
   legacyRelaceAverageEl = document.getElementById("legacy-session-average");
   legacyRelaceBestEl = document.getElementById("legacy-session-best");
   legacyMovesEl = document.getElementById("legacy-session-moves");
@@ -1811,7 +1862,7 @@ function vytvorPanelRelace() {
   panel.setAttribute("aria-label", "Výsledky aktuální tréninkové relace");
   panel.innerHTML = `
     <div class="session-pro-head">
-      <span id="session-pro-title" class="session-pro-title">SESSION</span>
+      <button type="button" id="session-pro-title" class="session-pro-title session-title-link" title="Graf a historie" aria-label="Graf a historie">SESSION</button>
       <span id="session-solve-count">0 solve</span>
     </div>
 
@@ -1841,6 +1892,7 @@ function vytvorPanelRelace() {
   tpsDiv.insertAdjacentElement("afterend", panel);
 
   relaceTitleEl = document.getElementById("session-pro-title");
+  relaceTitleEl.onclick = openSessionHistory;
   relacePocetEl = document.getElementById("session-solve-count");
   relaceSeznamEl = document.getElementById("session-pro-list");
   ["single", "ao5", "ao12", "ao50", "ao100"].forEach(label => {
@@ -2913,6 +2965,12 @@ function setupNavigation() {
     showScreen("stats");
   };
 
+  document.getElementById("nav-session-history").onclick = () => {
+    closeTopMenu();
+    openSessionHistory();
+  };
+  document.getElementById("openSessionHistoryStats").onclick = openSessionHistory;
+
   navSettings.onclick = () => {
     closeTopMenu();
     setActiveNav(navSettings);
@@ -2932,7 +2990,9 @@ function setActiveNav(activeBtn) {
 }
 
 function showScreen(screen) {
+  if (activeScreen === "session" && screen !== "session") sessionHistoryUI?.close();
   activeScreen = screen;
+  document.body.classList.toggle("screen-session", screen === "session");
   document.body.classList.toggle("screen-timer", screen === "timer");
   document.body.classList.toggle("screen-stats", screen === "stats");
   document.body.classList.toggle("screen-settings", screen === "settings");
@@ -3058,9 +3118,8 @@ function setupImportExport() {
         return;
       }
 
-      savedSolves = imported;
-      saveSolves(savedSolves);
-
+      migrateSessionHistory(imported);
+      vykresliStatistikyRelace();
       refreshAll();
       importModal.style.display = "none";
 
@@ -5712,6 +5771,7 @@ function saveSolve(time, moves, avg, solveId = Date.now()) {
   const solve = {
     id: solveId,
     algorithm: currentAlgorithmName,
+    mode: puzzleMode,
     time: Number(time.toFixed(2)),
     htm: moves,
     tps: Number(avg.toFixed(1)),
@@ -5939,6 +5999,12 @@ function initApp() {
 
   updateModeLabel();
   syncStateMessagePlacement();
+  try {
+    migrateSessionHistory();
+  } catch (error) {
+    console.warn("Migrace historie se nepodařila:", error);
+    showNotice("Historie", "Starší časy se nepodařilo propojit. Původní uložená historie zůstala zachována.", "info", "i");
+  }
   vytvorPanelRelace();
   aplikujZobrazeniSessionPanelu();
 

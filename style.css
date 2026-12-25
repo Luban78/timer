@@ -4028,3 +4028,111 @@ body.screen-timer #legacy-training-stats-panel {
     font-size: 16px;
   }
 }
+
+/* V32 – samostatný přehled relace. Žádné změny rozměrů timeru. */
+#session-stats-panel .session-title-link {
+  min-width: 0; padding: 0; border: 0; background: transparent;
+  color: inherit; text-align: left; font: inherit; font-weight: 800;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#session-stats-panel .session-title-link:focus-visible,
+#legacy-training-stats-panel .session-history-shortcut:focus-visible {
+  outline: 2px solid var(--green) !important; outline-offset: -2px;
+}
+#legacy-training-stats-panel .session-history-shortcut { cursor: pointer; }
+#session-history-screen[hidden],
+#session-history-screen [hidden] { display: none !important; }
+#session-history-screen {
+  position: fixed !important; inset: 0 !important; z-index: 11000 !important;
+  overflow: auto !important; overscroll-behavior: contain;
+  width: 100% !important; height: 100% !important; height: 100dvh !important;
+  background: #070e11; color: #eef6f4;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  text-align: left; font-family: system-ui, sans-serif;
+}
+body.screen-session #solve-detail { z-index: 11010 !important; }
+#session-history-screen .sh-shell { max-width: 1080px; margin: 0 auto; display: grid; gap: 12px; }
+#session-history-screen .sh-header {
+  display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px;
+}
+#session-history-screen h2, #session-history-screen h3 { margin: 0; color: #f0f8f6; line-height: 1.24; }
+#session-history-screen h2 { font-size: clamp(20px, 5vw, 27px); text-align: center; }
+#session-history-screen h3 { font-size: 16px; font-weight: 760; }
+#session-history-screen button, #session-history-screen select {
+  color: #eef6f4; font: inherit; background: #111f24; border: 1px solid #2a464b;
+  border-radius: 10px; min-height: 40px; padding: 7px 10px; text-transform: none;
+  box-shadow: none; line-height: 1.2;
+}
+#session-history-screen button:focus-visible, #session-history-screen select:focus-visible {
+  outline: 2px solid #00e676 !important; outline-offset: 2px;
+}
+#session-history-screen button:disabled { opacity: .38; cursor: default; }
+#session-history-screen .sh-back { width: 44px; height: 44px; padding: 0 0 5px; font-size: 34px; color: #00e676; }
+#session-history-screen .sh-modes { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 6px; }
+#session-history-screen .sh-modes button { font-weight: 750; }
+#session-history-screen .sh-modes button[aria-pressed=true] {
+  background: #103a2d; border-color: #00d975; color: #00e676;
+}
+#session-history-screen .sh-alg-wrap { display: flex; align-items: center; gap: 12px; color: #b6c8c9; font-size: 13px; }
+#session-history-screen .sh-alg { flex: 1; min-width: 0; color: #eef6f4; }
+#session-history-screen .sh-overview { display: grid; gap: 12px; min-width: 0; }
+#session-history-screen .sh-card {
+  background: #101b20; border: 1px solid #25413f; border-radius: 16px; padding: 12px;
+  min-width: 0;
+}
+#session-history-screen .sh-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#session-history-screen .sh-count { font-size: 12px; color: #00e676; font-weight: 700; white-space: nowrap; }
+#session-history-screen .sh-plot { position: relative; margin: 8px -3px 4px; min-width: 0; }
+#session-history-screen canvas {
+  width: 100% !important; height: clamp(200px, 37vh, 310px) !important;
+  display: block !important; position: static !important; transform: none !important;
+  background: transparent !important; border: 0 !important; touch-action: pan-y;
+}
+#session-history-screen .sh-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #a5b7bc; font-size: 14px; }
+#session-history-screen .sh-legend { display: flex; flex-wrap: wrap; gap: 6px; }
+#session-history-screen .sh-legend button {
+  min-height: 32px; font-size: 11px; display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 8px; border-radius: 7px; color: #e2eceb; background: #14262b;
+}
+#session-history-screen .sh-legend button[aria-pressed=false] { opacity: .45; }
+#session-history-screen .sh-legend button span { width: 9px; height: 9px; border-radius: 2px; }
+#session-history-screen .sh-point { margin-top: 8px; width: 100%; text-align: center; color: #00e676; }
+#session-history-screen .sh-metrics { margin-top: 8px; }
+#session-history-screen .sh-metric-row {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid #23363b; font-variant-numeric: tabular-nums; font-size: 14px;
+}
+#session-history-screen .sh-metric-row > :not(:first-child) { text-align: right; }
+#session-history-screen .sh-metric-row > :first-child, #session-history-screen .sh-metric-label { color: #a5b7bc; }
+#session-history-screen .sh-metric-row strong:last-child { color: #00e676; }
+#session-history-screen .sh-metric-label { font-size: 11px; }
+#session-history-screen .sh-extra { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin-top: 10px; }
+#session-history-screen .sh-extra > div { background: #0a1418; padding: 8px; border-radius: 8px; display: grid; gap: 5px; }
+#session-history-screen .sh-extra span { font-size: 11px; color: #a5b7bc; }
+#session-history-screen .sh-extra strong { font-size: clamp(14px,4vw,20px); font-variant-numeric: tabular-nums; }
+#session-history-screen .sh-clear { color: #ff9a94; border-color: #73433e; font-size: 13px; background: #291b1f; }
+#session-history-screen .sh-history-label { font-size: 12px; color: #9eb4b6; margin-top: 5px; margin-bottom: 8px; }
+#session-history-screen .sh-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid #23363b; }
+#session-history-screen .sh-result {
+  display: grid; grid-template-columns: 42px minmax(0,1fr) 12px; align-items: center; text-align: left;
+  background: transparent; padding: 4px 3px; border: none; min-height: 44px; flex: 1; min-width: 0;
+}
+#session-history-screen .sh-number { color: #93aaad; font-size: 12px; }
+#session-history-screen .sh-row-info { display: grid; gap: 4px; min-width: 0; }
+#session-history-screen .sh-row-info strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+#session-history-screen .sh-row-info small { font-size: 11px; color: #9eb4b6; overflow-wrap: anywhere; }
+#session-history-screen .sh-chevron { color: #00e676; }
+#session-history-screen .sh-delete { flex: none; width: 38px; min-height: 40px; padding: 0; font-size: 24px; color: #ff9a94; background: #261b20; border-color: #55383a; }
+#session-history-screen .sh-no-history { font-size: 13px; color: #a5b7bc; margin: 12px 0; }
+@media (min-width: 850px) {
+  #session-history-screen .sh-overview { grid-template-columns: minmax(0, 1.65fr) minmax(260px,1fr); align-items: stretch; }
+  #session-history-screen .sh-modes { max-width: 530px; width: 100%; justify-self: center; }
+  #session-history-screen .sh-alg-wrap { max-width: 530px; width: 100%; justify-self: center; }
+  #session-history-screen canvas { height: 310px !important; }
+}
+#session-history-screen .sh-header {
+  position: sticky; top: 0; z-index: 3; background: #070e11;
+  padding: 3px 0 8px; margin-bottom: -4px;
+}
+#session-history-screen .sh-date-range { font-size: 11px; color: #a5b7bc; margin-top: 9px; text-align: center; }
