@@ -52,7 +52,7 @@ import {
   checkMove,
   getExpectedMove,
   resetTrainer
-} from "./moveTrainer.js?v=n-perm-v33";
+} from "./moveTrainer.js?v=long-notation-v34";
 
 import { startSolve } from "./timer.js";
 import { updateCoach } from "./coach.js";

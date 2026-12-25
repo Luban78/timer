@@ -4136,3 +4136,35 @@ body.screen-session #solve-detail { z-index: 11010 !important; }
   padding: 3px 0 8px; margin-bottom: -4px;
 }
 #session-history-screen .sh-date-range { font-size: 11px; color: #a5b7bc; margin-top: 9px; text-align: center; }
+
+
+/* V34 – dlouhé PLL/OLL na mobilu (Na: 3 × 7), bez čtvrtého řádku přes stav. */
+@media (max-width: 899px) {
+  body.screen-timer #selectedAlg .alg-move-line.alg-move-line-compact {
+    --alg-compact-gap: clamp(3px, 1.15vw, 7px);
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    padding-inline: 3px !important;
+    justify-content: center !important;
+    gap: var(--alg-compact-gap) !important;
+    box-sizing: border-box !important;
+  }
+
+  body.screen-timer #selectedAlg .alg-move-line-compact :is(.alg-move, .next-move, .done-move, .wrong-move) {
+    --alg-cell-width: calc((100% - (var(--alg-row-columns) - 1) * var(--alg-compact-gap)) / var(--alg-row-columns));
+    flex: 0 0 var(--alg-cell-width) !important;
+    width: var(--alg-cell-width) !important;
+    max-width: var(--alg-cell-width) !important;
+    min-width: 0 !important;
+    min-height: clamp(25px, 7.7vw, 36px) !important;
+    padding: 1px 2px !important;
+    font-size: clamp(12px, calc(43vw / var(--alg-row-columns)), 28px) !important;
+    line-height: 1.1 !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+  }
+}

@@ -1085,18 +1085,20 @@ function renderMove(move, index) {
   return `<span class="alg-move">${safeMove}</span>`;
 }
 
-function renderMoveRows(displaySteps) {
+function renderMoveRows(displaySteps, algName) {
   const rows = [];
   const isDesktop = window.matchMedia("(min-width: 900px)").matches;
+  const isWca = String(algName || "").toLowerCase().startsWith("wca");
 
-  /*
-   * Mobil zůstává po šesti tazích na řádek.
-   * Desktop rozdělí celý algoritmus do dvou širokých řádků,
-   * aby nebyla notace schovaná pod kartou.
-   */
+  // Na mobilu se dlouhé PLL/OLL notace vejdou nejvýše do tří řádků.
+  // Krátké algoritmy, WCA a stávající desktopové rozložení se nemění.
   const movesPerRow = isDesktop
     ? Math.max(1, Math.ceil(displaySteps.length / 2))
-    : 6;
+    : (isWca ? 6 : Math.max(6, Math.ceil(displaySteps.length / 3)));
+  const compact = !isDesktop && !isWca && movesPerRow > 6;
+  const rowAttrs = compact
+    ? ` class="alg-move-line alg-move-line-compact" style="--alg-row-columns:${movesPerRow}"`
+    : ' class="alg-move-line"';
 
   for (let i = 0; i < displaySteps.length; i += movesPerRow) {
     const row = displaySteps
@@ -1104,7 +1106,7 @@ function renderMoveRows(displaySteps) {
       .map((move, offset) => renderMove(move, i + offset))
       .join("");
 
-    rows.push(`<div class="alg-move-line">${row}</div>`);
+    rows.push(`<div${rowAttrs}>${row}</div>`);
   }
 
   return rows.join("");
@@ -1140,7 +1142,7 @@ function renderAlgorithmCard(algName, displaySteps, empty = false) {
       : renderCubePlaceholder(algName))}
 
     <div class="alg-moves-row">
-      ${empty ? "" : renderMoveRows(displaySteps)}
+      ${empty ? "" : renderMoveRows(displaySteps, algName)}
     </div>
   `;
 }
@@ -1149,7 +1151,7 @@ export function renderTrainer(selectedAlg) {
   const algName = selectedAlg.dataset.algName || "Algoritmus";
   const displaySteps = buildDisplaySteps(displayMoves);
   const renderKey = `${algName}|${selectedAlg.dataset.algText || ""}`;
-  const movesHtml = renderMoveRows(displaySteps);
+  const movesHtml = renderMoveRows(displaySteps, algName);
 
   // Zásadní anti-flicker oprava:
   // při každém tahu už NEMAŽEME celou kartu ani automatický diagram.
