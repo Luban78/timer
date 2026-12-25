@@ -162,6 +162,7 @@ const runImportBtn = document.getElementById("run-import-btn");
 const closeImportBtn = document.getElementById("close-import-btn");
 
 const navTimer = document.getElementById("nav-timer");
+const navResetAttempt = document.getElementById("nav-reset-attempt");
 const navStats = document.getElementById("nav-stats");
 const navSettings = document.getElementById("nav-settings");
 const navSessionPanelToggle = document.getElementById("nav-session-panel-toggle");
@@ -1972,7 +1973,7 @@ function obnovPrimarniPllNaKarte() {
   return true;
 }
 
-function vycistiTrainerDoNuly({ cekatNaSlozeni = false, text = "PŘIPRAVEN • RESET" } = {}) {
+function vycistiTrainerDoNuly({ cekatNaSlozeni = false, text = "PŘIPRAVEN • RESET", pozastavitPoResetu = false } = {}) {
   zrusTrainerTransitionTimers();
 
   clearPendingMove();
@@ -2020,46 +2021,78 @@ function vycistiTrainerDoNuly({ cekatNaSlozeni = false, text = "PŘIPRAVEN • R
     setTrainerFrontColor("green");
   }
 
-  setTrainerPaused(false);
+  setTrainerPaused(pozastavitPoResetu);
 
-  // V16: reset nikdy nečeká na nový FACELETS paket. Některé Smart Cube
-  // po změně režimu/resetu neposílají stav okamžitě; čekání by trainer
-  // zablokovalo i se složenou kostkou. Všechny interní stavy jsou vyčištěné
-  // a trainer se proto vrací rovnou do připraveného stavu.
+  // Nečekáme na FACELETS. Při ručním zrušení pokusu necháme vstup v pauze,
+  // aby šlo fyzickou kostku v klidu srovnat bez spuštění nového času.
   if (stateMsg) {
     stateMsg.innerText = text;
-    stateMsg.dataset.trainerState = "ready";
-    stateMsg.style.color = "#00e676";
+    stateMsg.dataset.trainerState = pozastavitPoResetu ? "paused" : "ready";
+    stateMsg.style.color = pozastavitPoResetu ? "#ffe928" : "#00e676";
   }
 }
 
 let trainerPauseTapBound = false;
 
-function jeTrainerVeStavuProNouzovyReset() {
-  if (!isSolving) return false;
+function jeTrainerResetDostupny() {
+  return activeScreen === "timer" && (puzzleMode === "pll" || puzzleMode === "oll");
+}
 
+function aktualizujOvladaniResetu() {
+  const dostupny = jeTrainerResetDostupny();
+  if (navResetAttempt) navResetAttempt.hidden = !dostupny;
+  if (!stateMsg) return;
+  if (dostupny) {
+    stateMsg.setAttribute("role", "button");
+    stateMsg.setAttribute("tabindex", "0");
+    stateMsg.title = "Klepni pro pauzu, pokračování nebo zrušení pokusu";
+  } else {
+    stateMsg.removeAttribute("role");
+    stateMsg.removeAttribute("tabindex");
+    stateMsg.removeAttribute("title");
+  }
+}
+
+function jeTrainerVeStavuProNouzovyReset() {
+  if (!jeTrainerResetDostupny()) return false;
+  // I nekonzistentní PAUZA + běžící čas se musí dát zahodit.
+  if (isSolving || trainerLocked) return true;
+  if (trainerPaused) return false;
+
+  // Není závislé na textu stavu: běžící solve lze zahodit i bez detekované
+  // chyby a první půltah se může čekat ještě před rozběhem hodin.
   const stav = stateMsg?.dataset?.trainerState || "";
-  return [
-    "wrong",
-    "undoing",
-    "wrong-auf",
-    "undoing-auf",
-    "wrong-pre-auf",
-    "pre-auf",
-    "auf",
-    "partial-double"
-  ].includes(stav);
+  return Boolean(
+    trainerCekaNaPllAuf ||
+    cekajiciPllNavratPoPredAuf || pendingMove || pendingSliceRaw ||
+    pendingGuidedOuter || pendingPllAufHalf ||
+    chybyPredAuf.length || chybyPostAuf.length || trainerCorrectionRawStack.length ||
+    ["wrong", "undoing", "wrong-auf", "undoing-auf", "wrong-pre-auf",
+      "pre-auf", "auf", "partial-double"].includes(stav)
+  );
 }
 
 function resetujAktualniTrainerPokus() {
-  // HARD RESET aktuálního pokusu: vrátí hlavní trénovaný PLL, zruší staré
-  // timeouty a smaže AUF/correction/double-buffer stavy. Nečeká na FACELETS,
-  // takže Smart Cube je po resetu okamžitě znovu ovladatelná.
+  if (!jeTrainerResetDostupny()) return;
+  // Zahodí pouze probíhající pokus, bez zápisu výsledku a bez odpojení BLE.
+  // Obnoví hlavní trénovaný PLL i při resetu v návratové fázi.
   obnovPrimarniPllNaKarte();
   vycistiTrainerDoNuly({
     cekatNaSlozeni: false,
-    text: "PŘIPRAVEN • RESET"
+    pozastavitPoResetu: true,
+    text: "PAUZA"
   });
+}
+
+function ovladejTrainerStav(e) {
+  if (!jeTrainerResetDostupny() || (!isConnected && cubeMode === "smart")) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (jeTrainerVeStavuProNouzovyReset()) {
+    resetujAktualniTrainerPokus();
+  } else {
+    toggleTrainerPaused();
+  }
 }
 
 function bindTrainerPauseTapOnce() {
@@ -2068,9 +2101,8 @@ function bindTrainerPauseTapOnce() {
   selectedAlg.addEventListener("pointerdown", e => {
     if (e.target.closest("#editAlgVariantBtn")) return;
 
-    // Když se korekce/AUF/dvojtah dostane do slepé uličky, klepnutí na kartu
-    // zahodí jen aktuální pokus a vrátí trainer do čistého výchozího stavu.
-    // Připojení Smart Cube ani session statistiky se tím nerestartují.
+    // Klepnutí na kartu při rozběhnutém PLL/OLL zahodí aktuální pokus
+    // i při normálním stavu SKLÁDÁŠ. BLE a uložené časy zůstanou beze změny.
     if (jeTrainerVeStavuProNouzovyReset()) {
       e.preventDefault();
       e.stopPropagation();
@@ -2097,9 +2129,7 @@ function bindTrainerPauseTapOnce() {
       }
     }
 
-    // Během rozběhnutého solve nesmí náhodný tap na kartu odpojit
-    // Smart Cube vstup. Dříve tím vznikl stav PAUZA + běžící čas,
-    // ze kterého se kvůli vícenásobným listenerům špatně vracelo.
+    // Ostatní režimy (WCA) si zachovávají původní chování.
     if (isSolving) return;
 
     e.preventDefault();
@@ -2128,6 +2158,10 @@ function setTrainerPaused(value) {
 function toggleTrainerPaused() {
   if (!currentAlgorithmName || currentAlgorithmName === "Nevybráno") return;
   setTrainerPaused(!trainerPaused);
+  if (jeTrainerResetDostupny() && stateMsg) {
+    stateMsg.dataset.trainerState = trainerPaused ? "paused" : "ready";
+    stateMsg.style.color = trainerPaused ? "#ffe928" : "#00e676";
+  }
 }
 //localStorage.setItem("pllVariant:Jb-perm", "2");
 
@@ -2481,6 +2515,7 @@ function setTrainingModeLabel(label) {
 }
 
 function updateCompactControlsState() {
+  aktualizujOvladaniResetu();
   document.body.classList.toggle("puzzle-wca", puzzleMode === "wca");
   document.body.classList.toggle("puzzle-oll", puzzleMode === "oll");
   document.body.classList.toggle("puzzle-pll", puzzleMode === "pll");
@@ -2929,6 +2964,13 @@ function setupNavigation() {
   if (globalMenuBtn) globalMenuBtn.onclick = toggleTopMenu;
   if (screenTopMenuBtn) screenTopMenuBtn.onclick = toggleTopMenu;
 
+  if (navResetAttempt) {
+    navResetAttempt.onclick = () => {
+      closeTopMenu();
+      resetujAktualniTrainerPokus();
+    };
+  }
+
   if (navSessionPanelToggle) {
     navSessionPanelToggle.onclick = e => {
       e.preventDefault();
@@ -2992,6 +3034,7 @@ function setActiveNav(activeBtn) {
 function showScreen(screen) {
   if (activeScreen === "session" && screen !== "session") sessionHistoryUI?.close();
   activeScreen = screen;
+  aktualizujOvladaniResetu();
   document.body.classList.toggle("screen-session", screen === "session");
   document.body.classList.toggle("screen-timer", screen === "timer");
   document.body.classList.toggle("screen-stats", screen === "stats");
@@ -3440,6 +3483,13 @@ if (moveDebugEnabled) {
 
 
 function setupGlobalControls() {
+  if (stateMsg) {
+    stateMsg.addEventListener("pointerdown", ovladejTrainerStav, { passive: false });
+    stateMsg.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") ovladejTrainerStav(e);
+    });
+  }
+
   if (tpsDiv) {
     tpsDiv.addEventListener("pointerdown", e => {
       if (
@@ -4600,8 +4650,9 @@ function zpracujSmartAufDvojtah(rawMove, expectedMove) {
   // Když Smart Cube už po první čtvrtotáčce hlásí solved, je skutečný stav
   // důležitější než předpočítané U2. Kontrolujeme jen čerstvý FACELETS/state,
   // aby starý solved packet z minulého pokusu nemohl solve ukončit omylem.
-  setTimeout(() => {
-    if (!pendingPllAufHalf || pendingPllAufHalf.expectedMove !== expectedMove) return;
+  const kontrolovanyAufPulTah = pendingPllAufHalf;
+  naplanujTrainerPrechod(() => {
+    if (trainerPaused || pendingPllAufHalf !== kontrolovanyAufPulTah) return;
 
     const faceletsJsouCerstve = lastFaceletsAt >= now - 120;
     if (faceletsJsouCerstve && jePllPoAufSlozeny()) {
@@ -5160,7 +5211,7 @@ function zkontrolujPllPoAuf(now = performance.now()) {
 }
 
 function commitMove(move, now) {
-  if (trainerLocked) return;
+  if (trainerLocked || (puzzleMode !== "wca" && trainerPaused)) return;
 
   move = normalizeMove(move);
   if (!move) return;
@@ -5419,11 +5470,11 @@ showMoveDebug({
     stateMsg.style.color = "#00e676";
     beep(523, .05);
 
-    setTimeout(() => {
-      if (stateMsg.dataset.trainerState === "corrected") {
+    naplanujTrainerPrechod(() => {
+      if (!trainerPaused && stateMsg.dataset.trainerState === "corrected") {
         stateMsg.innerText = isSolving ? "SKLÁDÁŠ.." : "PŘIPRAVEN";
         stateMsg.style.color = "#00e676";
-        stateMsg.dataset.trainerState = "running";
+        stateMsg.dataset.trainerState = isSolving ? "running" : "ready";
       }
     }, 450);
 
