@@ -1,7 +1,7 @@
 // app.js
 // Hlavní logika MG3i Traineru
 
-import { openVariantPicker, initVariantPicker } from "./variantPicker.js?v=variant-edit-v28";
+import { openVariantPicker, initVariantPicker } from "./variantPicker.js?v=n-perm-v33";
 import { adaptSliceMoveForTrainer } from "./sliceAdapter.js";
 import {
   setTrainerRotation,
@@ -52,7 +52,7 @@ import {
   checkMove,
   getExpectedMove,
   resetTrainer
-} from "./moveTrainer.js?v=wide-f-v29";
+} from "./moveTrainer.js?v=n-perm-v33";
 
 import { startSolve } from "./timer.js";
 import { updateCoach } from "./coach.js";
@@ -97,7 +97,7 @@ import {
 } from "./sessionHistory.js?v=32";
 import { loadSolves, saveSolves, loadProfile, saveProfile } from "./storage.js";
 import { connectCube } from "./cubeConnection.js?v=14";
-import { pllAlgs, ollAlgs, getActivePllAlg, getActiveOllAlg } from "./algorithms.js?v=variant-edit-v28";
+import { pllAlgs, ollAlgs, getActivePllAlg, getActiveOllAlg } from "./algorithms.js?v=n-perm-v33";
 
 /*
 localStorage.removeItem("mg3i_move_maps");

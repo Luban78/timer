@@ -6,7 +6,7 @@ import {
   getEffectiveVariantAlg,
   setVariantOverride,
   clearVariantOverride
-} from "./algorithms.js?v=variant-edit-v28";
+} from "./algorithms.js?v=n-perm-v33";
 
 let pendingVariantIndex = null;
 let currentName = null;

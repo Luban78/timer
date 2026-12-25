@@ -13,7 +13,7 @@ import {
   ollAlgs,
   getActivePllAlg,
   getActiveOllAlg
-} from "./algorithms.js?v=wide-f-v29";
+} from "./algorithms.js?v=n-perm-v33";
 
 /* =========================================================
    STAV TRAINERU
