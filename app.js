@@ -51,8 +51,11 @@ import {
   renderAlgorithmPreview,
   checkMove,
   getExpectedMove,
+  getTrainerCorrectionMove,
+  jeKorekceIdentita,
   resetTrainer
-} from "./moveTrainer.js?v=long-notation-v34";
+} from "./moveTrainer.js?v=correction-v36";
+import { reduceCorrectionMove } from "./trainerCorrection.js?v=36";
 
 import { startSolve } from "./timer.js";
 import { updateCoach } from "./coach.js";
@@ -315,11 +318,6 @@ let trainerOcekavanyPllAuf = "";
 let cekajiciPllNavratPoPredAuf = null;
 let chybyPredAuf = [];
 let chybyPostAuf = [];
-
-// Zrcadlo korekčního zásobníku moveTraineru v RAW/fyzické notaci.
-// Potřebujeme ho jen proto, abychom poznali, zda se právě vrací celý U2/R2/...
-// a nespletli jeho dvě čtvrtotáčky s novými chybami.
-let trainerCorrectionRawStack = [];
 
 let seq = [];
 let moveTimes = [];
@@ -1997,7 +1995,6 @@ function vycistiTrainerDoNuly({ cekatNaSlozeni = false, text = "PŘIPRAVEN • R
   cekajiciPllNavratPoPredAuf = null;
   chybyPredAuf = [];
   chybyPostAuf = [];
-  trainerCorrectionRawStack = [];
   randomPllFazeNavratu = false;
 
   currentMoves = [];
@@ -2066,7 +2063,7 @@ function jeTrainerVeStavuProNouzovyReset() {
     trainerCekaNaPllAuf ||
     cekajiciPllNavratPoPredAuf || pendingMove || pendingSliceRaw ||
     pendingGuidedOuter || pendingPllAufHalf ||
-    chybyPredAuf.length || chybyPostAuf.length || trainerCorrectionRawStack.length ||
+    chybyPredAuf.length || chybyPostAuf.length || getTrainerCorrectionMove() ||
     ["wrong", "undoing", "wrong-auf", "undoing-auf", "wrong-pre-auf",
       "pre-auf", "auf", "partial-double"].includes(stav)
   );
@@ -3946,34 +3943,15 @@ function zpracujPredAufNavratu(move) {
   if (!move) return true;
 
   if (chybyPredAuf.length > 0) {
-    const posledniChyba = chybyPredAuf[chybyPredAuf.length - 1];
-    const ocekavanyNavrat = invertujTahProNavrat(posledniChyba);
-
-    if (move === ocekavanyNavrat) {
-      chybyPredAuf.pop();
-
-      if (chybyPredAuf.length === 0) {
-        if (stateMsg) {
-          stateMsg.innerText = `OPRAVENO • AUF ${navrat.predAuf}`;
-          stateMsg.dataset.trainerState = "pre-auf";
-          stateMsg.style.color = "#ffe928";
-        }
-        beep(523, .05);
-      } else if (stateMsg) {
-        stateMsg.innerText = "VRACEJ CHYBU";
-        stateMsg.style.color = "#ffe928";
-      }
-
-      return true;
-    }
-
-    chybyPredAuf.push(move);
+    const vysledek = reduceCorrectionMove(chybyPredAuf, move, jeKorekceIdentita);
     if (stateMsg) {
-      stateMsg.innerText = "CHYBA – VRAŤ TAH";
-      stateMsg.style.color = "red";
+      stateMsg.innerText = vysledek === "corrected"
+        ? `OPRAVENO • AUF ${navrat.predAuf}`
+        : "VRACEJ CHYBU";
+      stateMsg.dataset.trainerState = vysledek === "corrected" ? "pre-auf" : "wrong-pre-auf";
+      stateMsg.style.color = "#ffe928";
     }
-    registrujPllChybuProOpakovani();
-    playErrorSound();
+    if (vysledek === "corrected") beep(523, .05);
     return true;
   }
 
@@ -3987,7 +3965,7 @@ function zpracujPredAufNavratu(move) {
     }
 
     registrujPllChybuProOpakovani();
-    playErrorSound();
+    beep(660, .09);
     return true;
   }
 
@@ -4208,7 +4186,6 @@ function prepareNext() {
   trainerCekaNaPllAuf = false;
   trainerOcekavanyPllAuf = "";
   chybyPostAuf = [];
-  trainerCorrectionRawStack = [];
   clearPendingMove();
   clearSliceMoveBuffer();
   clearGuidedOuterBuffer();
@@ -4434,21 +4411,6 @@ function handleGuidedOuterMove(rawMove, expectedMove) {
 
   const now = performance.now();
 
-  // Když už moveTrainer čeká na vrácení chyby u běžného tahu,
-  // nesmíme korekční tah znovu chytit do U2/R2 double-bufferu.
-  // Raw tah pošleme přímo do checkMove(), které samo použije orientaci
-  // a zásobník chyb. Tohle odstraňuje deadlock „červené U2 + nic nereaguje“.
-  const trainerState = stateMsg?.dataset?.trainerState || "";
-  if (
-    expectedMove.endsWith("2") &&
-    (trainerState === "wrong" || trainerState === "undoing")
-  ) {
-    clearGuidedOuterBuffer();
-    clearPendingMove();
-    commitMove(rawMove, now);
-    return;
-  }
-
   if (!rawMatchesExpectedAxis(rawMove, expectedMove)) {
     // Pokud už máme první polovinu očekávaného dvojtahu a uživatel místo
     // druhé poloviny otočí jinou osu, první tah nesmíme zahodit. Nejdřív ho
@@ -4457,8 +4419,8 @@ function handleGuidedOuterMove(rawMove, expectedMove) {
     clearGuidedOuterBuffer();
 
     if (expectedMove.endsWith("2") && prvniPulTah?.rawMove) {
-      commitMove(prvniPulTah.rawMove, prvniPulTah.time);
-      commitMove(rawMove, now);
+      commitMove(logicalOuterMove(prvniPulTah.rawMove), prvniPulTah.time);
+      commitMove(logicalOuterMove(rawMove), now);
       return;
     }
 
@@ -4472,9 +4434,15 @@ function handleGuidedOuterMove(rawMove, expectedMove) {
     return;
   }
 
-  // Některé Smart Cube pošlou dvojtah rovnou jako U2/R2/...
+  // Nezahodit první půltah, pokud dorazil před celým dvojtahem.
   if (getMoveSuffix(rawMove) === "2") {
+    const prvni = pendingGuidedOuter;
     clearGuidedOuterBuffer();
+    if (prvni) {
+      commitMove(logicalOuterMove(prvni.rawMove), prvni.time);
+      commitMove(logicalOuterMove(rawMove), now);
+      return;
+    }
     if (stateMsg?.dataset?.trainerState === "partial-double") {
       stateMsg.innerText = "SKLÁDÁŠ..";
       stateMsg.dataset.trainerState = "running";
@@ -4504,10 +4472,9 @@ function handleGuidedOuterMove(rawMove, expectedMove) {
       return;
     }
 
-    // U + U' nebo jiná druhá čtvrtotáčka není U2. Zpracujeme oba fyzické
-    // tahy poctivě, aby šel vzniklý error vždy normálně vrátit.
-    commitMove(prvniPulTah.rawMove, prvniPulTah.time);
-    commitMove(rawMove, now);
+    // Korekci porovnáváme v témže souřadném rámci jako první chybný tah.
+    commitMove(logicalOuterMove(prvniPulTah.rawMove), prvniPulTah.time);
+    commitMove(logicalOuterMove(rawMove), now);
     return;
   }
 
@@ -4602,10 +4569,16 @@ function zpracujSmartAufDvojtah(rawMove, expectedMove) {
   clearGuidedOuterBuffer();
   clearPendingMove();
 
-  // Některé Smart Cube pošlou celý U2/D2 rovnou jako jeden event.
+  // Celý dvojtah nesmí smazat dříve zachycenou čtvrtotáčku.
   if (getMoveSuffix(rawMove) === "2") {
+    const prvni = pendingPllAufHalf;
     clearPllAufBuffer();
-    commitMove("=" + expectedMove, now);
+    if (prvni) {
+      commitMove(prvni.logicalMove || prvni.rawMove, prvni.time);
+      commitMove(logicalMove || rawMove, now);
+    } else {
+      commitMove("=" + expectedMove, now);
+    }
     return true;
   }
 
@@ -4684,6 +4657,17 @@ function zpracujSmartAufTah(rawMove, expectedMove) {
   if (!rawMove || !expectedMove) return false;
 
   const logicalMove = normalizeMove(logicalOuterMove(rawMove));
+
+  // Při vracení chyby je důležitý skutečný tah, nikoli očekávaný AUF.
+  // Opravu dvojtahu může kostka poslat jako dvě čtvrtotáčky.
+  if (chybyPredAuf.length || chybyPostAuf.length) {
+    clearPllAufBuffer();
+    clearGuidedOuterBuffer();
+    clearPendingMove();
+    commitMove(logicalMove || rawMove, performance.now());
+    return true;
+  }
+
   const expectedGroup = moveAxisGroup(expectedMove);
   const rawGroup = moveAxisGroup(rawMove);
   const logicalGroup = moveAxisGroup(logicalMove);
@@ -4692,6 +4676,10 @@ function zpracujSmartAufTah(rawMove, expectedMove) {
   // Proto porovnáváme osu U-D, ne doslovné písmeno stěny. Směr ale zachováme,
   // aby U nebylo omylem přijato jako U'.
   if (expectedGroup < 0 || (rawGroup !== expectedGroup && logicalGroup !== expectedGroup)) {
+    // Při odbočení z rozdělaného AUF U2 nezahodíme první půltah.
+    const prvni = pendingPllAufHalf;
+    clearPllAufBuffer();
+    if (prvni) commitMove(prvni.logicalMove || prvni.rawMove, prvni.time);
     commitMove(logicalMove || rawMove, performance.now());
     return true;
   }
@@ -4720,14 +4708,6 @@ function zpracujSmartAufTah(rawMove, expectedMove) {
   return zpracujSmartAufDvojtah(rawMove, expectedMove);
 }
 
-function invertujTrainerRawTah(move) {
-  move = normalizeMove(move).replace(/^=/, "");
-  if (!move) return "";
-  if (move.endsWith("2")) return move;
-  if (move.endsWith("'")) return move.slice(0, -1);
-  return move + "'";
-}
-
 function zpracujTrainerDvojtahBezLimitu(rawMove, labelMove = "") {
   rawMove = normalizeMove(rawMove);
   if (!rawMove) return;
@@ -4735,9 +4715,15 @@ function zpracujTrainerDvojtahBezLimitu(rawMove, labelMove = "") {
   const now = performance.now();
   clearPendingMove();
 
-  // Některé kostky pošlou celý dvojtah rovnou jako R2/U2/...
+  // Přímý dvojtah nesmí zahodit předcházející rozdělanou čtvrtotáčku.
   if (getMoveSuffix(rawMove) === "2") {
+    const prvni = pendingGuidedOuter;
     clearGuidedOuterBuffer();
+    if (prvni) {
+      commitMove(prvni.rawMove, prvni.time);
+      commitMove(rawMove, now);
+      return;
+    }
     if (stateMsg?.dataset?.trainerState === "partial-double") {
       stateMsg.innerText = "SKLÁDÁŠ..";
       stateMsg.dataset.trainerState = "running";
@@ -4865,24 +4851,9 @@ if (!selectedAlgorithmUsesSlice()) {
 
   window.__lastRawDebug = move;
 
-  const stavTraineru = stateMsg?.dataset?.trainerState || "";
-  const opravujemeTrainer =
-    trainerCorrectionRawStack.length > 0 &&
-    (stavTraineru === "wrong" || stavTraineru === "undoing");
-
-  if (opravujemeTrainer) {
-    const posledniChybaRaw = trainerCorrectionRawStack[trainerCorrectionRawStack.length - 1];
-    const ocekavanyNavratRaw = invertujTrainerRawTah(posledniChybaRaw);
-
-    // Pokud vracíme chybný R2/U2/..., musí se i oprava skládat jako dvojtah
-    // bez časového limitu. Jinak by první R/U bylo samo přidáno jako další chyba.
-    if (ocekavanyNavratRaw.endsWith("2")) {
-      zpracujTrainerDvojtahBezLimitu(move, ocekavanyNavratRaw);
-      return;
-    }
-
-    // U běžné jednootáčkové opravy nic nebufferujeme. Tah musí jít okamžitě
-    // do correctionStacku v moveTraineru.
+  // Korekční stav je přímo v moveTraineru, nikoli odvozený od textu UI.
+  // Každou čtvrtotáčku opravy posíláme ihned; reducer si sám složí R2.
+  if (getTrainerCorrectionMove()) {
     clearGuidedOuterBuffer();
     clearPendingMove();
     commitMove(move, performance.now());
@@ -4905,7 +4876,16 @@ if (!selectedAlgorithmUsesSlice()) {
 }
   
 
-  const expected = normalizeMove(getExpectedMove());
+  const correctionMove = getTrainerCorrectionMove();
+  if (correctionMove && !isSliceNotationMove(correctionMove)) {
+    clearSliceMoveBuffer();
+    clearGuidedOuterBuffer();
+    clearPendingMove();
+    commitMove(logicalOuterMove(move), performance.now());
+    return;
+  }
+
+  const expected = normalizeMove(correctionMove || getExpectedMove());
 
   // V algoritmech se slice tahy (M/E/S) skládají z rychlé dvojice RAW tahů.
   // Jakmile se čeká běžný tah U/U2/R/... po slice tahu, nepoužíváme název z kostky
@@ -4935,13 +4915,13 @@ if (!selectedAlgorithmUsesSlice()) {
 if (sliceMoveRaw) {
   clearSliceMoveBuffer();
   
-  const expectedNow = normalizeMove(getExpectedMove());
-  
+  const expectedNow = normalizeMove(getTrainerCorrectionMove() || getExpectedMove());
+
   const adaptedSlice = adaptSliceMoveForTrainer(
   sliceMoveRaw,
   expectedNow,
   getTrainerRotation(),
-  currentAlgorithmName
+  getTrainerCorrectionMove() ? "" : currentAlgorithmName
 );
 
 let sliceMove = adaptedSlice.move;
@@ -4968,7 +4948,7 @@ let sliceMove = adaptedSlice.move;
       " | EXPECTED: " + expectedNow;
   }
   
-  if ( expectedNow && expectedNow.endsWith("2")) {
+  if ( !getTrainerCorrectionMove() && expectedNow && expectedNow.endsWith("2")) {
     handleRawMove(sliceMove);
   } else {
     clearPendingMove();
@@ -4981,6 +4961,15 @@ let sliceMove = adaptedSlice.move;
   }
 
   flushSlicePendingRaw();
+
+  // Vyprázdnění první nezkompletované dvojice mohlo právě založit korekci.
+  // Aktuální čtvrtotáčku v takovém případě neukládej do bufferu, který by
+  // další korekční tah zahodil.
+  const correctionAfterFlush = getTrainerCorrectionMove();
+  if (correctionAfterFlush && !isSliceNotationMove(correctionAfterFlush)) {
+    commitMove(logicalOuterMove(move), now);
+    return;
+  }
 
   pendingSliceRaw = { move, time: now };
   pendingSliceTimer = setTimeout(flushSlicePendingRaw, SLICE_PAIR_WINDOW);
@@ -4998,6 +4987,15 @@ function handleRawMove(move) {
   if (!move) return;
 
   const now = performance.now();
+
+  if (puzzleMode !== "wca" && getTrainerCorrectionMove()) {
+    const prvni = pendingMove;
+    const prvniCas = pendingMoveTime;
+    clearPendingMove();
+    if (prvni) commitMove(prvni, prvniCas);
+    commitMove(move, now);
+    return;
+  }
 
   if (!isSolving && seq.length > 0) {
     prepareNext();
@@ -5030,7 +5028,10 @@ function handleRawMove(move) {
     expectedMove.endsWith("2") &&
     normalizeMove(move) === expectedMove
   ) {
+    const prvni = pendingMove;
+    const prvniCas = pendingMoveTime;
     clearPendingMove();
+    if (prvni) commitMove(prvni, prvniCas);
     commitMove(move, now);
     return;
   }
@@ -5041,6 +5042,7 @@ function handleRawMove(move) {
 
   if (
     pendingMove &&
+    !pendingMove.endsWith("2") && !move.endsWith("2") &&
     baseFace(pendingMove) === baseFace(move) &&
     direction(pendingMove) === direction(move) &&
     now - pendingMoveTime < doubleWindow
@@ -5055,8 +5057,16 @@ function handleRawMove(move) {
   }
 
   if (pendingMove) {
-    clearTimeout(pendingTimer);
-    commitMove(pendingMove, pendingMoveTime);
+    const prvni = pendingMove;
+    const prvniCas = pendingMoveTime;
+    clearPendingMove();
+    commitMove(prvni, prvniCas);
+    if (trainerLocked) return;
+    if (puzzleMode !== "wca" && getTrainerCorrectionMove()) {
+      // Chyba vznikla při flushi, druhý tah patří už do korekce.
+      commitMove(move, now);
+      return;
+    }
   }
 
   pendingMove = move;
@@ -5327,32 +5337,15 @@ function commitMove(move, now) {
 
     if (trainerOcekavanyPllAuf) {
       if (chybyPostAuf.length > 0) {
-        const posledniChyba = chybyPostAuf[chybyPostAuf.length - 1];
-        const ocekavanyNavrat = invertujTahProNavrat(posledniChyba);
-
-        if (move === ocekavanyNavrat) {
-          chybyPostAuf.pop();
-
-          if (stateMsg) {
-            stateMsg.innerText = chybyPostAuf.length
-              ? "VRACEJ CHYBU"
-              : `OPRAVENO • AUF ${trainerOcekavanyPllAuf}`;
-            stateMsg.dataset.trainerState = chybyPostAuf.length ? "undoing-auf" : "auf";
-            stateMsg.style.color = "#ffe928";
-          }
-
-          if (chybyPostAuf.length === 0) beep(523, .05);
-          return;
-        }
-
-        chybyPostAuf.push(move);
+        const vysledek = reduceCorrectionMove(chybyPostAuf, move, jeKorekceIdentita);
         if (stateMsg) {
-          stateMsg.innerText = "CHYBA – VRAŤ TAH";
-          stateMsg.dataset.trainerState = "wrong-auf";
-          stateMsg.style.color = "red";
+          stateMsg.innerText = vysledek === "corrected"
+            ? `OPRAVENO • AUF ${trainerOcekavanyPllAuf}`
+            : "VRACEJ CHYBU";
+          stateMsg.dataset.trainerState = vysledek === "corrected" ? "auf" : "undoing-auf";
+          stateMsg.style.color = "#ffe928";
         }
-        registrujPllChybuProOpakovani();
-        playErrorSound();
+        if (vysledek === "corrected") beep(523, .05);
         return;
       }
 
@@ -5366,7 +5359,7 @@ function commitMove(move, now) {
         }
 
         registrujPllChybuProOpakovani();
-        playErrorSound();
+        beep(660, .09);
         return;
       }
 
@@ -5396,7 +5389,7 @@ function commitMove(move, now) {
   }
 
 const expectedBeforeMove = getExpectedMove();
-  const tahProKorekcniZrcadlo = normalizeMove(move).replace(/^=/, "");
+  const uzOpravujeme = Boolean(getTrainerCorrectionMove());
   const trainerResult = checkMove(move, selectedAlg);
 
   // Smart Cube může wide f/f' interně doručit přes opačnou vnější stěnu.
@@ -5428,14 +5421,6 @@ showMoveDebug({
   }
 
   if (trainerResult === "wrong") {
-    // moveTrainer právě přidal tento fyzický tah na svůj correctionStack.
-    // Držíme si jeho malé RAW zrcadlo jen kvůli správnému skládání oprav U2/R2.
-    if (tahProKorekcniZrcadlo) {
-      trainerCorrectionRawStack.push(tahProKorekcniZrcadlo);
-    }
-
-    // Stejně jako u WCA scramblu: algoritmus se NERESETUJE.
-    // Očekávaný tah zůstane na místě a čekáme, až uživatel chybu vrátí.
     clearPendingMove();
     clearSliceMoveBuffer();
     clearGuidedOuterBuffer();
@@ -5443,15 +5428,15 @@ showMoveDebug({
     stateMsg.innerText = "CHYBA – VRAŤ TAH";
     stateMsg.dataset.trainerState = "wrong";
     stateMsg.style.color = "red";
-    registrujPllChybuProOpakovani();
-    playErrorSound();
+    // Jedno krátké upozornění na začátku chybové epizody, ne za každý tah.
+    if (!uzOpravujeme) {
+      registrujPllChybuProOpakovani();
+      beep(660, .09);
+    }
     return;
   }
 
   if (trainerResult === "undoing") {
-    // moveTrainer odstranil poslední chybu, ale v zásobníku ještě něco zbývá.
-    trainerCorrectionRawStack.pop();
-
     // Uživatel správně vrací chybu, ale v zásobníku je ještě další chybný tah.
     stateMsg.innerText = "VRACEJ CHYBU";
     stateMsg.dataset.trainerState = "undoing";
@@ -5460,8 +5445,6 @@ showMoveDebug({
   }
 
   if (trainerResult === "corrected") {
-    // Chyba je kompletně vrácena. Lokální zrcadlo musí být také prázdné.
-    trainerCorrectionRawStack = [];
     clearGuidedOuterBuffer();
 
     // Chyba je kompletně vrácena. Pokračujeme přesně u stejného očekávaného tahu.
@@ -5481,7 +5464,6 @@ showMoveDebug({
     return;
   }
   if (trainerResult === "finished") {
-    trainerCorrectionRawStack = [];
     clearPendingMove();
     clearSliceMoveBuffer();
     clearGuidedOuterBuffer();
@@ -5605,11 +5587,13 @@ timeVal.innerText = currentTPS.toFixed(1);
     
     const trainerVKlidoveFazi =
       trainerPaused ||
+      (puzzleMode !== "wca" && Boolean(getTrainerCorrectionMove())) ||
       trainerCekaNaPllAuf ||
       chybyPostAuf.length > 0 ||
       Boolean(cekajiciPllNavratPoPredAuf) ||
       stateMsg?.dataset?.trainerState === "wrong" ||
       stateMsg?.dataset?.trainerState === "undoing" ||
+      (puzzleMode !== "wca" && ["corrected", "wrong-auf", "wrong-pre-auf"].includes(stateMsg?.dataset?.trainerState)) ||
       stateMsg?.dataset?.trainerState === "pre-auf" ||
       stateMsg?.dataset?.trainerState === "partial-double";
 

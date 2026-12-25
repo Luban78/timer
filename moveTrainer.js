@@ -14,6 +14,8 @@ import {
   getActivePllAlg,
   getActiveOllAlg
 } from "./algorithms.js?v=n-perm-v33";
+import { createSolvedPattern, applyAlgorithm, patternsIdentical } from "./cubeEngine.js?v=diag-1";
+import { normalizeCorrectionMove, reduceCorrectionMove, inverseCorrectionMove } from "./trainerCorrection.js?v=36";
 
 /* =========================================================
    STAV TRAINERU
@@ -153,54 +155,26 @@ function getGroupedDisplayIndex(originalIndex) {
    OPRAVA CHYBNÉHO TAHU BEZ RESETU ALGORITMU
    ========================================================= */
 
-function normalizeCorrectionMove(move) {
-  return String(move || "")
-    .trim()
-    .replace(/’/g, "'")
-    .replace(/\s+/g, "");
+// Do not accept simply "a solved cube": verify that the net correction
+// is exactly identity, even when the algorithm itself started from solved.
+export function jeKorekceIdentita(moves) {
+  try {
+    const start = createSolvedPattern();
+    return Boolean(start && patternsIdentical(start, applyAlgorithm(start, moves.join(" "))));
+  } catch {
+    return false;
+  }
 }
 
-function areInverseCorrectionMoves(a, b) {
-  a = normalizeCorrectionMove(a);
-  b = normalizeCorrectionMove(b);
-  if (!a || !b) return false;
-
-  // Dvojtah je sám sobě inverzní.
-  if (a.endsWith("2") || b.endsWith("2")) {
-    return a === b && a.endsWith("2");
-  }
-
-  const baseA = a.endsWith("'") ? a.slice(0, -1) : a;
-  const baseB = b.endsWith("'") ? b.slice(0, -1) : b;
-  if (baseA !== baseB) return false;
-
-  return a.endsWith("'") !== b.endsWith("'");
+export function getTrainerCorrectionMove() {
+  return inverseCorrectionMove(correctionStack[correctionStack.length - 1]);
 }
 
 function processCorrectionMove(move, selectedAlg) {
-  const normalized = normalizeCorrectionMove(move);
-  if (!normalized) return "correction";
-
-  const last = correctionStack[correctionStack.length - 1];
-
-  // Správné vrácení posledního chybného tahu.
-  if (last && areInverseCorrectionMoves(last, normalized)) {
-    correctionStack.pop();
-
-    if (correctionStack.length === 0) {
-      wrongDisplayIndex = -1;
-      renderTrainer(selectedAlg);
-      return "corrected";
-    }
-
-    renderTrainer(selectedAlg);
-    return "undoing";
-  }
-
-  // Když při opravě udělá uživatel další chybu, musí ji nejdřív vrátit.
-  correctionStack.push(normalized);
+  const result = reduceCorrectionMove(correctionStack, move, jeKorekceIdentita);
+  if (result === "corrected") wrongDisplayIndex = -1;
   renderTrainer(selectedAlg);
-  return "wrong";
+  return result;
 }
 
 /* =========================================================
@@ -1264,8 +1238,8 @@ export function checkMove(move, selectedAlg) {
   )
 );
 
-  // Pokud už opravujeme chybu, očekávaný algoritmus se neposouvá.
-  // Čekáme, dokud uživatel nevrátí chybné tahy přesně v opačném pořadí.
+  // Při korekci stojí index algoritmu. Čtvrtotáčky, dvojtahy a jiné
+  // ekvivalentní návraty porovnáváme podle skutečné výsledné transformace.
   if (correctionStack.length > 0) {
     if (isTrainerMove(move)) {
       move = stripTrainerMove(move);
