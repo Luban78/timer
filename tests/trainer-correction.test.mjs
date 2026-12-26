@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import * as helper from '../trainerCorrection.js';
 import * as orientation from '../orientation.js';
+import {createTrainerPhysicalRecovery} from '../trainerPhysicalRecovery.js';
 const a=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const m=fs.readFileSync(new URL('../moveTrainer.js',import.meta.url),'utf8');
 const sliceAdapter = (move)=>({move,debug:move});
@@ -45,7 +46,7 @@ const core = range(m,'let displayMoves = [];','export function renderAlgorithmPr
 const app = [
  range(a,'function normalizeMove(move)','function showMoveDebug('),
  range(a,'function zpracujSmartAufDvojtah(','function pripravPllStartPattern('),
- range(a,'function commitMove(move, now)','function updateUI()'),
+ range(a,'function commitMove(move, now,','function updateUI()'),
  range(a,'function zpracujPredAufNavratu(move)','function nastavPllProTrenink(')
 ].join('\n');
 let time=10000, nextId=1,timers=new Map();
@@ -53,7 +54,7 @@ const setTimeout=(f,delay)=>{let id=nextId++;timers.set(id,{f,at:time+delay});re
 const clearTimeout=id=>timers.delete(id);
 const advance=ms=>{const target=time+ms;while(true){let due=[...timers].filter(([,v])=>v.at<=target).sort((a,b)=>a[1].at-b[1].at)[0];if(!due)break;time=due[1].at;timers.delete(due[0]);due[1].f()}time=target;};
 const el=()=>({dataset:{},style:{},innerText:''});
-const context=vm.createContext({...helper,...orientation,createSolvedPattern,applyAlgorithm,patternsIdentical,
+const context=vm.createContext({...helper,...orientation,createSolvedPattern,applyAlgorithm,patternsIdentical,createTrainerPhysicalRecovery,createPatternFromGanState:state=>state,
  adaptSliceMoveForTrainer:sliceAdapter,console,assert,performance:{now:()=>time},setTimeout,clearTimeout,advance,
  selectedAlg:el(),stateMsg:el(),movesVal:el(),pauseVal:el(),notation:el(),mDebug:null,window:{},pllAlgs:{},ollAlgs:{},
  showMoveDebug(){},renderTrainer(){},saveStartFacelets(){},naplanujTrainerPrechod:setTimeout,
@@ -63,6 +64,8 @@ const context=vm.createContext({...helper,...orientation,createSolvedPattern,app
 });
 vm.runInContext(`
 let puzzleMode="pll",cubeMode="smart",activeScreen="timer",trainerPaused=false,trainerLocked=false;
+let trainerLastPartialEvent=null,pllStartPattern=null;
+const trainerPhysicalRecovery=createTrainerPhysicalRecovery({apply:applyAlgorithm,equals:patternsIdentical});
 let trainerCekaNaPllAuf=false,trainerOcekavanyPllAuf="",cekajiciPllNavratPoPredAuf=null;
 let chybyPredAuf=[],chybyPostAuf=[],randomPllFazeNavratu=false,lastFaceletsAt=0;
 let isSolving=false,seq=[],currentMoves=[],moveTimes=[],lastMoveTime=0,totalMoves=0,longestPause=0,startTime=0,wcaScrambleReady=false,wcaSolvedConfirmations=0;
@@ -83,6 +86,7 @@ function dokonciPredAufANastavNavrat(){preCompleted++;cekajiciPllNavratPoPredAuf
 function applyWcaLiveMove(move){wcaMoves.push(move);}
 `+core+'\n'+app+`
 function setup(alg,mode="pll"){
+  trainerLastPartialEvent=null;trainerPhysicalRecovery.forget();
   zrusTrainerTransitionTimers();clearPendingMove();clearSliceMoveBuffer();clearGuidedOuterBuffer();clearPllAufBuffer();resetSliceCenter();
   puzzleMode=mode;cubeMode="smart";trainerPaused=false;trainerLocked=false;trainerCekaNaPllAuf=false;trainerOcekavanyPllAuf="";cekajiciPllNavratPoPredAuf=null;chybyPredAuf=[];chybyPostAuf=[];randomPllFazeNavratu=false;
   sounds=[];repeats=0;finished=0;preCompleted=0;wcaMoves=[];isSolving=false;seq=[];currentMoves=[];moveTimes=[];totalMoves=0;lastMoveTime=0;longestPause=0;
@@ -133,7 +137,66 @@ for(let i=0;i<naMoves.length;i++){
   if(move.endsWith("2")) {raw(move[0]);raw(move[0],850);}else raw(move);
 }
 assert.equal(finished,1);errors(3);
+// Physical yellow/green coordinates used by the app on the phone.
+function physical(logical) {
+  for (const f of "URFDLB") {
+    const rawMove=f+logical.slice(1);
+    if (rotateMove(rawMove)===logical) return rawMove;
+  }
+  throw Error("No mapped physical turn "+logical);
+}
+function logical(move,delay=5) {raw(physical(move),delay);}
+setup(na);
+setTrainerTop("yellow");setTrainerRotation(2);
+for (let i=0;i<naMoves.length;i++) {
+  const move=naMoves[i];
+  if(i===17) {
+    // At screenshot index 17 (U2), one correct half, another face mistaken,
+    // undo only the actual wrong turn, not the already correct half.
+    logical("U");assert.equal(getTrainerPartialDoubleMove(),"U");expect("U2");
+    logical("R");assert.equal(getTrainerCorrectionMove(),"R'");
+    logical("R'",1300);corrected();assert.equal(getTrainerPartialDoubleMove(),"U");
+    advance(500);assert.equal(stateMsg.innerText,"DOKONČI U2");
+    logical("U",1300);expect("R");assert.equal(getTrainerPartialDoubleMove(),"");
+    continue;
+  }
+  if(move.endsWith("2")) {logical(move[0]);logical(move[0],850);}else logical(move);
+}
+assert.equal(finished,1);errors(1);
+setup("R U2 R'");
+raw("R");raw("U'");raw("F2");raw("F",900);raw("F",1200);corrected();assert.equal(getTrainerPartialDoubleMove(),"U'");raw("U'");raw("R'");errors(1);assert.equal(finished,1);
+setup("R U2 F");
+raw("R");raw("U");raw("U'");assert.equal(getTrainerPartialDoubleMove(),"");expect("U2");errors(0);raw("U2");raw("F");assert.equal(finished,1);
+setup("R U2 F");
+raw("R");raw("U");raw("U2");assert.equal(getTrainerPartialDoubleMove(),"U'");raw("U'");expect("F");raw("F");errors(0);assert.equal(finished,1);
+setup("R U2 F");
+raw("R");raw("U");raw("U",2000);assert.equal(totalMoves,2);assert.equal(currentMoves.length,2);assert.equal(currentMoves[1].move,"U2");raw("F");assert.equal(finished,1);
+setup("R U2 F");
+raw("R");raw("U");raw("F");raw("F'");corrected();raw("U'");assert.equal(getTrainerPartialDoubleMove(),"");raw("U2");raw("F");assert.equal(finished,1);errors(1);
+// Exact physical recovery after lost inverse event: no false accept on just
+// one snapshot or a stale packet, and no advance of the algorithm.
+setup("R U F");
+const initial=createSolvedPattern();
+function observePhysical(pattern,delay=220) {advance(delay);zpracujFyzickyStavTraineru({state:pattern},performance.now());}
+observePhysical(initial);observePhysical(initial);
+raw("R");const checkpoint=applyAlgorithm(initial,"R");expect("U");
+raw("F");assert.equal(getTrainerCorrectionMove(),"F'");
+observePhysical(checkpoint);observePhysical(checkpoint);assert.equal(getTrainerCorrectionMove(),"F'"); // stale before evidence
+observePhysical(applyAlgorithm(checkpoint,"F"));
+observePhysical(checkpoint);assert.equal(getTrainerCorrectionMove(),"F'"); // one match insufficient
+observePhysical(checkpoint);corrected();expect("U");
+raw("U");raw("F");assert.equal(finished,1);errors(1);
+// Lost physical correction while in the middle of U2 preserves half.
+setup("R U2 F");
+observePhysical(initial);observePhysical(initial);raw("R");raw("U");assert.equal(getTrainerPartialDoubleMove(),"U");
+const halfState=applyAlgorithm(initial,"R U");
+raw("F");observePhysical(applyAlgorithm(halfState,"F"));observePhysical(halfState);observePhysical(halfState);
+corrected();assert.equal(getTrainerPartialDoubleMove(),"U");expect("U2");raw("U",50);expect("F");raw("F");assert.equal(finished,1);errors(1);
+setup("R U F");
+observePhysical(initial);observePhysical(initial);raw("R");raw("F");raw("B");
+observePhysical(checkpoint);raw("L");observePhysical(checkpoint);assert.notEqual(getTrainerCorrectionMove(),""); // intervening raw invalidated confirmation
+observePhysical(applyAlgorithm(checkpoint,"F B L"));assert.notEqual(getTrainerCorrectionMove(),"");
 setup("R U","wca");wcaScrambleReady=false;raw("F");assert.equal(sounds[0].freq,"WCA");wcaScrambleReady=true;raw("F");assert.deepEqual(wcaMoves,["F"]);
 `,context);
 assert.equal((a.match(/playErrorSound\(\)/g)||[]).length,1);
-console.log("PASS: reducer 5 cases; real trainer integration 14 cases including full Na-perm and pending slice flush (slow split doubles, stale UI, commute & exact cubie identity, completion, OLL, slice outer correction, PRE/POST-AUF, WCA); one error signal per episode.");
+console.log("PASS: reducer 5 cases; 23 trainer scenarios including full Na-perm in the real yellow/green mapping, half-turn corrections, guarded physical checkpoint and pending slice flush (slow split doubles, stale UI, commute & exact cubie identity, completion, OLL, slice outer correction, PRE/POST-AUF, WCA); one error signal per episode.");

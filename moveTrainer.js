@@ -28,6 +28,7 @@ let displayIndex = 0;
 let checkIndex = 0;
 let wrongDisplayIndex = -1;
 let correctionStack = [];
+let partialDoubleMove = "";
 
 // Zatím řešíme bezpečně jen rotaci y.
 // x / z zatím pouze přeskočíme.
@@ -168,6 +169,19 @@ export function jeKorekceIdentita(moves) {
 
 export function getTrainerCorrectionMove() {
   return inverseCorrectionMove(correctionStack[correctionStack.length - 1]);
+}
+
+export function getTrainerPartialDoubleMove() {
+  return partialDoubleMove;
+}
+
+// Called only after independently confirmed physical return to the checkpoint.
+export function recoverTrainerCorrection(selectedAlg) {
+  if (!correctionStack.length) return false;
+  correctionStack = [];
+  wrongDisplayIndex = -1;
+  renderTrainer(selectedAlg);
+  return true;
 }
 
 function processCorrectionMove(move, selectedAlg) {
@@ -344,6 +358,7 @@ export function renderAlgorithmPreview(selectedAlg) {
     checkIndex = 0;
     wrongDisplayIndex = -1;
     correctionStack = [];
+    partialDoubleMove = "";
     virtualY = 0;
     virtualX = 0;
     virtualZ = 0;
@@ -360,6 +375,7 @@ export function renderAlgorithmPreview(selectedAlg) {
   checkIndex = 0;
   wrongDisplayIndex = -1;
   correctionStack = [];
+  partialDoubleMove = "";
   virtualY = 0;
   virtualX = 0;
   virtualZ = 0;
@@ -1211,7 +1227,7 @@ function zkusZamknoutOrientaciPll(rawMove, expectedMove) {
    KONTROLA TAHU
    ========================================================= */
 
-export function checkMove(move, selectedAlg) {
+export function checkMove(move, selectedAlg, {allowPartialDouble = false} = {}) {
   if (checkMoves.length === 0) {
     return "none";
   }
@@ -1254,13 +1270,35 @@ export function checkMove(move, selectedAlg) {
   // DŮLEŽITÉ: nic nepřidáváme před Ra/Rb ani jiný PLL. Pokud uživatel
   // fyzicky otočil celou kostku tak, aby pattern vypadal jako na obrázku,
   // první boční tah pouze zamkne správnou osu Smart Cube.
-  zkusZamknoutOrientaciPll(rawMoveProOrientaci, expectedMove);
+  // U běžného dvojtahu může první čtvrtotáčka jednoznačně určit stejnou
+  // orientaci jako celý dvojtah; nezamykáme ji z korekčního tahu.
+  const podporujePulTah = allowPartialDouble && /^[URFDLB]2$/.test(expectedNotationMove) && /^[URFDLB]2$/.test(expectedMove);
+  const orientacniTah = podporujePulTah && /^[URFDLB]'?$/.test(rawMoveProOrientaci)
+    ? rawMoveProOrientaci[0] + "2"
+    : rawMoveProOrientaci;
+  zkusZamknoutOrientaciPll(orientacniTah, expectedMove);
 
   if (isTrainerMove(move)) {
     move = stripTrainerMove(move);
     if (isSmallFWideMove(move)) move = smallFWideToSmartProxy(move);
   } else {
     move = rotateMove(move);
+  }
+
+  // U2 je stav se dvěma čtvrtotáčkami, nikoli čekání na dva stejné BLE
+  // eventy. Správný půltah zůstává uznaný i během opravy jiné stěny.
+  if (podporujePulTah && /^[URFDLB](?:2|')?$/.test(move) && move[0] === expectedMove[0]) {
+    const pow = tah => !tah ? 0 : tah.endsWith("2") ? 2 : tah.endsWith("'") ? 3 : 1;
+    const net = (pow(partialDoubleMove) + pow(move)) % 4;
+    if (net === 2) {
+      partialDoubleMove = "";
+      move = expectedMove;
+    } else {
+      partialDoubleMove = net === 0 ? "" : expectedMove[0] + (net === 3 ? "'" : "");
+      wrongDisplayIndex = -1;
+      renderTrainer(selectedAlg);
+      return net === 0 ? "partial-cancelled" : "partial-double";
+    }
   }
 
   if (move !== expectedMove) {
@@ -1271,6 +1309,7 @@ export function checkMove(move, selectedAlg) {
   }
 
   wrongDisplayIndex = -1;
+  partialDoubleMove = "";
 
   // Wide f obsahuje implicitní z rotaci. Smart Cube ji samostatně neposílá,
   // ale pro následující tahy ji musíme držet ve virtuálním rámci traineru.
@@ -1330,6 +1369,7 @@ export function resetTrainer(selectedAlg) {
   checkIndex = 0;
   wrongDisplayIndex = -1;
   correctionStack = [];
+  partialDoubleMove = "";
   virtualY = 0;
   virtualX = 0;
   virtualZ = 0;
