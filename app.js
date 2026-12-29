@@ -4191,7 +4191,7 @@ function restartCurrentTrainerRun() {
   }
 }
 
-function prepareNext() {
+function prepareNext({ zachovatVysledek = false } = {}) {
   trainerPhysicalRecovery.resetAttempt();
   trainerLastPartialEvent = null;
   pllStartPattern = null;
@@ -4211,6 +4211,15 @@ function prepareNext() {
   maxTPS = 0;
   longestPause = 0;
   pendingMove = null;
+
+  // Při plynulém Single drill zůstane poslední čas a TPS viditelný,
+  // ale kontrola dalšího algoritmu je připravena už teď.
+  if (zachovatVysledek) {
+    if (stateMsg) {
+      stateMsg.dataset.trainerState = "ready";
+    }
+    return;
+  }
 
   resetStatsUI({
     notation,
@@ -5558,6 +5567,25 @@ showMoveDebug({
 
       trainerCekaNaPllAuf = true;
       dokonciPllPoAuf(performance.now());
+      return;
+    }
+
+    // Single bez Návratu je drill přesné sekvence, nikoli solve kostky.
+    // Například Ga/Gb/Gc/Gd mají periodu čtyři: první tři průchody
+    // záměrně zanechají nesložený PLL stav, který nelze opravit AUF.
+    // Každý správně dokončený algoritmus uložíme samostatně a začneme
+    // další pokus bez čekání na FACELETS nebo časového zámku.
+    if (
+      puzzleMode === "pll" &&
+      cubeMode === "smart" &&
+      trainingMode === "single" &&
+      !jeRandomPllNavratDoSlozeneZapnuty()
+    ) {
+      trainerLocked = true;
+      finishSolve(now, false);
+      resetTrainer(selectedAlg);
+      prepareNext({ zachovatVysledek: true });
+      trainerLocked = false;
       return;
     }
 

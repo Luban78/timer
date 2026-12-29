@@ -6,6 +6,9 @@ import * as orientation from '../orientation.js';
 import {createTrainerPhysicalRecovery} from '../trainerPhysicalRecovery.js';
 const a=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const m=fs.readFileSync(new URL('../moveTrainer.js',import.meta.url),'utf8');
+const algorithms=fs.readFileSync(new URL('../algorithms.js',import.meta.url),'utf8');
+const gPerms=Object.fromEntries([...algorithms.matchAll(/'(G[abcd]-perm)': "([^"]+)"/g)].map(([,name,alg])=>[name,alg]));
+assert.equal(Object.keys(gPerms).length,4);
 const sliceAdapter = (move)=>({move,debug:move});
 const range=(s,start,end)=>{let i=s.indexOf(start),j=end?s.indexOf(end,i):s.length;assert(i>=0&&j>=i,start);return s.slice(i,j).replaceAll(/^export /gm,'')};
 // Independent facelet permutation model: each sticker has position and outward normal.
@@ -20,7 +23,7 @@ function applyAlgorithm(pattern,alg){
  let out=pattern.map(({p,n})=>({p:[...p],n:[...n]}));
  for(const move of alg.split(/\s+/).filter(Boolean)){
   let [axis,layer]=axes[move[0]];let turns=move.endsWith('2')?2:move.endsWith("'")?3:1;
-  let direction=layer===-1?-1:1;
+  let direction=layer===-1?1:-1; // clockwise as viewed from outside the turned face
   for(let t=0;t<turns;t++)for(const st of out){
    if(st.p[axis]!==layer)continue;
    for(const v of [st.p,st.n]){
@@ -44,6 +47,7 @@ testReducer(['R','U','R2',"U'","R'"],false);
 testReducer(Array.from({length:6},()=>['R','U',"R'","U'"]).flat());
 const core = range(m,'let displayMoves = [];','export function renderAlgorithmPreview')+'\n'+range(m,'function zkusZamknoutOrientaciPll(',null);
 const app = [
+ range(a,'function prepareNext({','function normalizeMove(move)'),
  range(a,'function normalizeMove(move)','function showMoveDebug('),
  range(a,'function zpracujSmartAufDvojtah(','function pripravPllStartPattern('),
  range(a,'function commitMove(move, now,','function updateUI()'),
@@ -56,14 +60,18 @@ const advance=ms=>{const target=time+ms;while(true){let due=[...timers].filter((
 const el=()=>({dataset:{},style:{},innerText:''});
 const context=vm.createContext({...helper,...orientation,createSolvedPattern,applyAlgorithm,patternsIdentical,createTrainerPhysicalRecovery,createPatternFromGanState:state=>state,
  adaptSliceMoveForTrainer:sliceAdapter,console,assert,performance:{now:()=>time},setTimeout,clearTimeout,advance,
- selectedAlg:el(),stateMsg:el(),movesVal:el(),pauseVal:el(),notation:el(),mDebug:null,window:{},pllAlgs:{},ollAlgs:{},
+ selectedAlg:el(),stateMsg:el(),movesVal:el(),pauseVal:el(),notation:el(),mDebug:null,window:{},pllAlgs:gPerms,ollAlgs:{},
+ tpsDiv:el(),timeVal:el(),avgVal:el(),maxVal:el(),ctx:null,canvas:null,isConnected:true,
+ resetStatsUI({tpsDiv}){tpsDiv.innerText="0.0";},clearCanvas(){},
  showMoveDebug(){},renderTrainer(){},saveStartFacelets(){},naplanujTrainerPrechod:setTimeout,
- jePllPoAufSlozeny(){return true},jeRandomPllNavratDoSlozeneZapnuty(){return false},
  getActivePllAlg(){return ''},getActiveOllAlg(){return ''},
  processWcaScrambleMove(){return {status:'wrong'}},paintWcaScramble(){},zrusTrainerTransitionTimers(){timers.clear()}
 });
 vm.runInContext(`
-let puzzleMode="pll",cubeMode="smart",activeScreen="timer",trainerPaused=false,trainerLocked=false;
+let puzzleMode="pll",cubeMode="smart",activeScreen="timer",trainerPaused=false,trainerLocked=false,trainingMode="random";
+let returnEnabled=false,physicalSolved=true,solvedChecks=0,nextRuns=0,results=[],tpsHistory=[],maxTPS=0;
+function jePllPoAufSlozeny(){solvedChecks++;return physicalSolved;}
+function jeRandomPllNavratDoSlozeneZapnuty(){return returnEnabled;}
 let trainerLastPartialEvent=null,pllStartPattern=null;
 const trainerPhysicalRecovery=createTrainerPhysicalRecovery({apply:applyAlgorithm,equals:patternsIdentical});
 let trainerCekaNaPllAuf=false,trainerOcekavanyPllAuf="",cekajiciPllNavratPoPredAuf=null;
@@ -77,9 +85,8 @@ function beep(freq,duration){sounds.push({freq,duration})}
 function playErrorSound(){sounds.push({freq:'WCA'})}
 function registrujPllChybuProOpakovani(){repeats++}
 function runStartSolve(now){startTime=now;isSolving=true;lastMoveTime=now;seq=[];currentMoves=[];stateMsg.dataset.trainerState="running";}
-function prepareNext(){seq=[];currentMoves=[];moveTimes=[];}
-function finishSolve(){finished++;isSolving=false;}
-function prepareNextTrainerRun(){}
+function finishSolve(now){finished++;results.push({time:now-startTime,htm:totalMoves,moves:currentMoves.map(m=>m.move)});tpsDiv.innerText=String(now-startTime);stateMsg.innerText="HOTOVO";isSolving=false;}
+function prepareNextTrainerRun(){nextRuns++;}
 function dokonciPllPoAuf(){finishSolve();trainerCekaNaPllAuf=false;}
 function zkontrolujPllPoAuf(){}
 function dokonciPredAufANastavNavrat(){preCompleted++;cekajiciPllNavratPoPredAuf=null;}
@@ -88,9 +95,9 @@ function applyWcaLiveMove(move){wcaMoves.push(move);}
 function setup(alg,mode="pll"){
   trainerLastPartialEvent=null;trainerPhysicalRecovery.forget();
   zrusTrainerTransitionTimers();clearPendingMove();clearSliceMoveBuffer();clearGuidedOuterBuffer();clearPllAufBuffer();resetSliceCenter();
-  puzzleMode=mode;cubeMode="smart";trainerPaused=false;trainerLocked=false;trainerCekaNaPllAuf=false;trainerOcekavanyPllAuf="";cekajiciPllNavratPoPredAuf=null;chybyPredAuf=[];chybyPostAuf=[];randomPllFazeNavratu=false;
+  puzzleMode=mode;cubeMode="smart";trainingMode="random";returnEnabled=false;physicalSolved=true;solvedChecks=0;nextRuns=0;results=[];trainerPaused=false;trainerLocked=false;trainerCekaNaPllAuf=false;trainerOcekavanyPllAuf="";cekajiciPllNavratPoPredAuf=null;chybyPredAuf=[];chybyPostAuf=[];randomPllFazeNavratu=false;
   sounds=[];repeats=0;finished=0;preCompleted=0;wcaMoves=[];isSolving=false;seq=[];currentMoves=[];moveTimes=[];totalMoves=0;lastMoveTime=0;longestPause=0;
-  selectedAlg.dataset.algText=alg;selectedAlg.innerText="Algoritmus: "+alg;
+  selectedAlg.dataset.algName="";selectedAlg.dataset.algText=alg;selectedAlg.innerText="Algoritmus: "+alg;
   displayMoves=alg.split(" ");checkMoves=expandAlgorithm(displayMoves);resetTrainer(selectedAlg);setTrainerTop("white");setTrainerRotation(0);
   stateMsg.dataset.trainerState="ready";wcaScrambleReady=true;
 }
@@ -196,7 +203,57 @@ setup("R U F");
 observePhysical(initial);observePhysical(initial);raw("R");raw("F");raw("B");
 observePhysical(checkpoint);raw("L");observePhysical(checkpoint);assert.notEqual(getTrainerCorrectionMove(),""); // intervening raw invalidated confirmation
 observePhysical(applyAlgorithm(checkpoint,"F B L"));assert.notEqual(getTrainerCorrectionMove(),"");
+// Every current G-perm variant has order four. Single without Return measures
+// each execution, not only the fourth one where the actual cube is solved.
+for (const [name,alg] of Object.entries(pllAlgs)) {
+  setup(alg);trainingMode="single";selectedAlg.dataset.algName=name;
+  resetTrainer(selectedAlg);setTrainerTop("yellow");setTrainerRotation(2);
+  let pattern=createSolvedPattern();
+  const moves=alg.split(" ");
+  for (let rep=1;rep<=50;rep++) {
+    for (const move of moves) {
+      // Split every R2 into two physical quarter turns; start the next
+      // repetition virtually immediately, without a 700ms lock.
+      const parts=move.endsWith("2")?[move[0],move[0]]:[move];
+      for(const part of parts) {
+        const input=physical(part);
+        pattern=applyAlgorithm(pattern,input);
+        physicalSolved=patternsIdentical(pattern,createSolvedPattern());
+        raw(input,35);
+      }
+    }
+    assert.equal(physicalSolved,rep%4===0,name+" physical order");
+    if (!physicalSolved) for(const auf of ["D","D'","D2"]) {
+      assert.equal(patternsIdentical(applyAlgorithm(pattern,auf),createSolvedPattern()),false,name+" no valid AUF");
+    }
+    assert.equal(finished,rep,name+" count");
+    assert.equal(isSolving,false);
+    assert.equal(trainerLocked,false);
+    assert.equal(trainerCekaNaPllAuf,false);
+    assert.equal(stateMsg.dataset.trainerState,"ready");
+    assert.equal(stateMsg.innerText,"HOTOVO");
+    assert.equal(results[rep-1].htm,moves.length);
+    assert.equal(results[rep-1].moves.length,moves.length);
+    assert.equal(Number(tpsDiv.innerText),results[rep-1].time);
+    expect(moves[0]);errors(0);
+  }
+  assert.equal(solvedChecks,0);
+}
+// Single still requires correction before completing and then re-arms.
+setup("R U2 F");trainingMode="single";physicalSolved=false;
+raw("R",100);raw("U",100);raw("B",100);assert.equal(finished,0);
+raw("B'",100);corrected();raw("U",100);raw("F",100);
+assert.equal(finished,1);assert.equal(trainerCekaNaPllAuf,false);expect("R");errors(1);
+// Return enabled still uses the existing return transition; a known
+// final AUF remains mandatory in the return phase.
+setup("R U");trainingMode="single";returnEnabled=true;physicalSolved=false;
+raw("R");raw("U");assert.equal(finished,1);assert.equal(nextRuns,1);
+setup("R U");trainingMode="single";returnEnabled=true;randomPllFazeNavratu=true;trainerOcekavanyPllAuf="U'";
+raw("R");raw("U");assert.equal(finished,0);assert.equal(trainerCekaNaPllAuf,true);
+raw("U'");assert.equal(finished,1);
+// Random without Return preserves the existing solved/AUF path.
+setup("R U");physicalSolved=false;raw("R");raw("U");assert.equal(finished,0);assert.equal(trainerCekaNaPllAuf,true);
 setup("R U","wca");wcaScrambleReady=false;raw("F");assert.equal(sounds[0].freq,"WCA");wcaScrambleReady=true;raw("F");assert.deepEqual(wcaMoves,["F"]);
 `,context);
 assert.equal((a.match(/playErrorSound\(\)/g)||[]).length,1);
-console.log("PASS: reducer 5 cases; 23 trainer scenarios including full Na-perm in the real yellow/green mapping, half-turn corrections, guarded physical checkpoint and pending slice flush (slow split doubles, stale UI, commute & exact cubie identity, completion, OLL, slice outer correction, PRE/POST-AUF, WCA); one error signal per episode.");
+console.log("PASS: reducer 5 cases; 200 consecutive G-perm drills (50 each), legacy trainer scenarios, unchanged Return/Random flow, full Na-perm in the real yellow/green mapping, half-turn corrections, guarded physical checkpoint and pending slice flush (slow split doubles, stale UI, commute & exact cubie identity, completion, OLL, slice outer correction, PRE/POST-AUF, WCA); one error signal per episode.");
