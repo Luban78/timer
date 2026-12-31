@@ -99,8 +99,9 @@ import { drawGraph, resizeGraphCanvas } from "./graph.js";
 import { renderHistory } from "./history.js";
 import {
   sessionRows, matchesScope, reconcileSessions, linkedSolve,
-  withoutSessionRows, createSessionHistory
-} from "./sessionHistory.js?v=32";
+  withoutSessionRows, withoutSolveDetail, createSessionHistory
+} from "./sessionHistory.js?v=39";
+import { installManualTimerInput } from "./manualTimerInput.js?v=39";
 import { loadSolves, saveSolves, loadProfile, saveProfile } from "./storage.js";
 import { connectCube } from "./cubeConnection.js?v=14";
 import { pllAlgs, ollAlgs, getActivePllAlg, getActiveOllAlg } from "./algorithms.js?v=n-perm-v33";
@@ -154,6 +155,8 @@ const clearHistoryBtn = document.getElementById("clear-history-btn");
 const solveDetail = document.getElementById("solve-detail");
 const solveDetailContent = document.getElementById("solve-detail-content");
 const closeDetailBtn = document.getElementById("close-detail-btn");
+const deleteDetailBtn = document.getElementById("delete-detail-btn");
+let activeDetailSolve = null;
 
 const exportHistoryBtn = document.getElementById("export-history-btn");
 const exportModal = document.getElementById("export-modal");
@@ -355,7 +358,7 @@ let wcaSolvedFacelets = "";
 let wcaSolvedConfirmations = 0;
 let wcaLivePattern = null;
 let wcaLiveScramble = "";
-let wcaNextScrambleTimer = null;
+let manualTimerInput = null;
 
 // V30 – lokální fyzický stav PLL solve. Slouží jako spolehlivý solved fallback
 // i když poslední FACELETS packet přijde pozdě (typicky po wide f/f').
@@ -1992,8 +1995,7 @@ function vycistiTrainerDoNuly({ cekatNaSlozeni = false, text = "PŘIPRAVEN • R
   uiTimer = null;
   clearTimeout(stopTimer);
   stopTimer = null;
-  clearTimeout(wcaNextScrambleTimer);
-  wcaNextScrambleTimer = null;
+  manualTimerInput?.cancel();
   setWcaStopFallbackEnabled(false);
 
   isSolving = false;
@@ -2478,6 +2480,7 @@ function naplanujUpravuPllVyberu() {
 
 
 function switchToNormalCubeMode() {
+  manualTimerInput?.cancel();
   cubeMode = "normal";
   localStorage.setItem("cubeMode", cubeMode);
   isConnected = true;
@@ -2558,13 +2561,17 @@ function setWcaStopFallbackEnabled(enabled) {
   if (!tpsDiv) return;
 
   const active = Boolean(enabled);
+  const manualReady = !active && puzzleMode === "wca" && cubeMode === "normal" && isConnected;
   tpsDiv.classList.toggle("wca-click-stop", active);
+  tpsDiv.classList.toggle("wca-manual-ready", manualReady);
 
-  if (active) {
+  if (active || manualReady) {
     tpsDiv.setAttribute("role", "button");
     tpsDiv.setAttribute("tabindex", "0");
-    tpsDiv.setAttribute("aria-label", "Záložní zastavení WCA času");
-    tpsDiv.title = "Klepnutím zastavíš WCA čas";
+    const label = manualReady ? "Přidrž čas a po zezelenání pusť" :
+      cubeMode === "normal" ? "Klepnutím kamkoli zastavíš čas" : "Záložní zastavení WCA času";
+    tpsDiv.setAttribute("aria-label", label);
+    tpsDiv.title = label;
   } else {
     tpsDiv.removeAttribute("role");
     tpsDiv.removeAttribute("tabindex");
@@ -2600,30 +2607,13 @@ function prepareWcaLivePattern(scramble) {
   }
 }
 
-function scheduleNextWcaScramble(delay = 1100) {
-  clearTimeout(wcaNextScrambleTimer);
-  wcaNextScrambleTimer = setTimeout(() => {
-    wcaNextScrambleTimer = null;
-
-    if (puzzleMode === "wca" && !isSolving) {
-      prepareWcaScramble();
-    }
-  }, delay);
-}
-
 function finishWcaSolve(manual = false, stopTime = performance.now()) {
   if (puzzleMode !== "wca" || !isSolving) return false;
 
-  clearTimeout(wcaNextScrambleTimer);
-  wcaNextScrambleTimer = null;
-
+  // Nejprve uložíme celý solve včetně jeho scramble a CFOP dat.
+  // Teprve potom vytvoříme nový scramble, ihned a bez pauzy.
   finishSolve(stopTime, manual);
-
-  // Po WCA solve zůstaneme stát na výsledku.
-  // Další scramble spustí až tlačítko „Next Scramble“.
-  setTrainerPaused(true);
-  if (stateMsg) stateMsg.innerText = "PAUZA";
-
+  prepareWcaScramble({ zachovatVysledek: true });
   return true;
 }
 
@@ -2645,9 +2635,8 @@ function applyWcaLiveMove(move, now) {
   return false;
 }
 
-function prepareWcaScramble() {
-  clearTimeout(wcaNextScrambleTimer);
-  wcaNextScrambleTimer = null;
+function prepareWcaScramble({ zachovatVysledek = false } = {}) {
+  manualTimerInput?.cancel();
   setWcaStopFallbackEnabled(false);
 
   const currentFacelets = normalizeWcaFacelets(getCurrentFacelets());
@@ -2674,13 +2663,15 @@ function prepareWcaScramble() {
 
   wcaScrambleReady = cubeMode === "normal";
   setTrainerPaused(false);
-  prepareNext();
+  prepareNext({ zachovatVysledek });
   renderAlgorithmPreview(selectedAlg);
   resetTrainer(selectedAlg);
 
   stateMsg.innerText = isConnected
     ? (wcaScrambleReady ? "PŘIPRAVEN" : "SCRAMBLE")
     : "CONNECT THE CUBE";
+  stateMsg.dataset.wcaState = wcaScrambleReady ? "ready" : "scramble";
+  stateMsg.style.color = wcaScrambleReady ? "#00e676" : "#ffe928";
 }
 
 function setPuzzleMode(mode) {
@@ -2690,6 +2681,7 @@ function setPuzzleMode(mode) {
     vycistiTrainerDoNuly({ cekatNaSlozeni: false, text: "PŘIPRAVEN" });
   }
   puzzleMode = mode;
+  setWcaStopFallbackEnabled(false);
   localStorage.setItem("puzzleMode", puzzleMode);
 
   if (puzzleMode === "wca") {
@@ -3037,6 +3029,7 @@ function setActiveNav(activeBtn) {
 }
 
 function showScreen(screen) {
+  if (screen !== activeScreen) manualTimerInput?.cancel();
   if (activeScreen === "session" && screen !== "session") sessionHistoryUI?.close();
   activeScreen = screen;
   aktualizujOvladaniResetu();
@@ -3489,6 +3482,30 @@ if (moveDebugEnabled) {
 
 
 
+function jeOtevrenyTimerModal() {
+  const modals = document.querySelectorAll(".detail-modal, #modal, #algVariantModal, #app-dialog-modal");
+  return Array.from(modals).some(el => !el.hidden && getComputedStyle(el).display !== "none");
+}
+
+function jeAktivniWcaTimer() {
+  return activeScreen === "timer" && puzzleMode === "wca" && isConnected;
+}
+
+function lzeRucneSpustitWca() {
+  return jeAktivniWcaTimer() && cubeMode === "normal" && !isSolving &&
+    wcaScrambleReady && !jeOtevrenyTimerModal();
+}
+
+function jePlochaRucnihoStartu(event) {
+  const target = event.target;
+  if (!target?.closest) return false;
+  if (target.closest("#tps")) return true;
+  if (event.type === "keydown" && event.key === "Enter") return false;
+  // Start z volné plochy, nikoli při procházení historie nebo menu.
+  return Boolean(target.closest("#app") || target === document.body || target === document.documentElement) &&
+    !target.closest("button, a, input, select, textarea, [contenteditable], [role='button'], #history, #dev-controls, #ao-panel, #screen-menu-dropdown");
+}
+
 function setupGlobalControls() {
   if (stateMsg) {
     stateMsg.addEventListener("pointerdown", ovladejTrainerStav, { passive: false });
@@ -3497,89 +3514,54 @@ function setupGlobalControls() {
     });
   }
 
-  if (tpsDiv) {
-    tpsDiv.addEventListener("pointerdown", e => {
-      if (
-        activeScreen === "timer" &&
-        cubeMode === "smart" &&
-        puzzleMode === "wca" &&
-        isSolving
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        manualStop();
+  let puvodniStav = null;
+  manualTimerInput = installManualTimerInput({
+    target: document,
+    lifecycle: window,
+    canStart: e => lzeRucneSpustitWca() && jePlochaRucnihoStartu(e),
+    isStartAllowed: lzeRucneSpustitWca,
+    canStop: e => {
+      if (!jeAktivniWcaTimer() || !isSolving) return false;
+      const timerOnly = cubeMode === "smart" || (e.type === "keydown" && e.key === "Enter");
+      return !timerOnly || Boolean(e.target?.closest?.("#tps"));
+    },
+    onStart: now => {
+      try { initAudio(); } catch {}
+      runStartSolve(now);
+      tpsDiv.innerText = formatCasRelace(0);
+    },
+    onStop: now => manualStop(now),
+    onHoldChange: phase => {
+      if (phase === "idle") {
+        delete tpsDiv.dataset.manualHold;
+        if (puvodniStav) {
+          stateMsg.innerText = puvodniStav.text;
+          stateMsg.style.color = puvodniStav.color;
+          puvodniStav = null;
+        }
+        return;
       }
-    }, { passive: false });
-
-    tpsDiv.addEventListener("keydown", e => {
-      if (
-        (e.key === "Enter" || e.key === " ") &&
-        activeScreen === "timer" &&
-        puzzleMode === "wca" &&
-        isSolving
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        manualStop();
-      }
-    });
-  }
-
-  document.addEventListener("pointerdown", e => {
-      if (activeScreen !== "timer") return;
-      
-      if (e.target.closest("button")) return;
-     
-      if (e.target.closest("#selectedAlg")) return;
-      if (e.target.closest("#algVariantModal")) return;
-      
-      if (e.target.closest("#dev-controls")) return;
-      if (e.target.closest("#history")) return;
-      if (e.target.closest("#history-list")) return;
-      if (e.target.closest(".hist-row")) return;
-      if (e.target.closest("#bottom-nav")) return;
-      if (e.target.closest("#modal")) return;
-      if (e.target.closest("#solve-detail")) return;
-      if (e.target.closest("#export-modal")) return;
-      if (e.target.closest("#import-modal")) return;
-      if (e.target.closest("#level-modal")) return;
-      if (e.target.closest("#achievement-modal")) return;
-      if (e.target.closest("#record-modal")) return;
-      if (e.target.closest("#app-dialog-modal")) return;
-    
-    
-    
-
-    if (cubeMode === "normal") {
-  // Ruční start/stop jen klikem na velký čas
-  if (!e.target.closest("#tps")) return;
-  
-  if (!isSolving) {
-    runStartSolve(performance.now());
-  } else {
-    manualStop();
-  }
-  return;
-}
-
-    // Smart Cube se nezastavuje dotykem obrazovky, aby screenshot/tap nerozbil solve.
+      if (!puvodniStav) puvodniStav = { text: stateMsg.innerText, color: stateMsg.style.color };
+      tpsDiv.dataset.manualHold = phase;
+      stateMsg.innerText = phase === "ready" ? "PUSŤ" : "DRŽ";
+      stateMsg.style.color = phase === "ready" ? "#00e676" : "#ff5268";
+    }
   });
 
+  // Ruční PLL/OLL zachová dosavadní ovládání. Smart Cube se nadále
+  // spouští a zastavuje pohybem kostky; ruční WCA fallback je nahoře.
+  document.addEventListener("pointerdown", e => {
+    if (activeScreen !== "timer" || cubeMode !== "normal" || puzzleMode === "wca" ||
+        !e.target.closest("#tps")) return;
+    if (!isSolving) runStartSolve(performance.now());
+    else manualStop();
+  });
   document.addEventListener("keydown", e => {
-    if (activeScreen !== "timer") return;
-
-    if (cubeMode === "normal") {
-  if (!e.target.closest("#tps")) return;
-  
-  if (!isSolving) {
-    runStartSolve(performance.now());
-  } else {
-    manualStop();
-  }
-  return;
-}
-
-    // Smart Cube se nezastavuje dotykem obrazovky, aby screenshot/tap nerozbil solve.
+    if (activeScreen !== "timer" || cubeMode !== "normal" || puzzleMode === "wca" ||
+        e.repeat || !["Enter", " "].includes(e.key) || !e.target.closest("#tps")) return;
+    e.preventDefault();
+    if (!isSolving) runStartSolve(performance.now());
+    else manualStop();
   });
 }
 
@@ -5751,9 +5733,8 @@ timeVal.innerText = currentTPS.toFixed(1);
 
 
 
-function manualStop() {
-  const stopTime = performance.now();
-  const wasWcaSolve = puzzleMode === "wca" && isSolving;
+function manualStop(stopTime = performance.now()) {
+  if (puzzleMode === "wca") return finishWcaSolve(true, stopTime);
 
   if (pendingMove) {
     clearTimeout(pendingTimer);
@@ -5761,16 +5742,7 @@ function manualStop() {
     pendingMove = null;
   }
 
-  if (isSolving) {
-    finishSolve(stopTime, true);
-  }
-
-  if (wasWcaSolve) {
-    clearTimeout(wcaNextScrambleTimer);
-    wcaNextScrambleTimer = null;
-    setTrainerPaused(true);
-    if (stateMsg) stateMsg.innerText = "PAUZA";
-  }
+  if (isSolving) finishSolve(stopTime, true);
 }
 
 function getNormalMoveCount() {
@@ -6085,9 +6057,12 @@ function showSolveDetail(solve) {
     <div class="solve-detail-date">${escapeSolveHtml(solve.date || "")}</div>
   `;
 
+  activeDetailSolve = solve;
+  if (deleteDetailBtn) deleteDetailBtn.disabled = isSolving;
   solveDetail.style.display = "block";
 
   requestAnimationFrame(() => {
+    if (activeDetailSolve !== solve) return;
     drawDetailGraph(
       document.getElementById("detail-graph"),
       solve
@@ -6095,14 +6070,51 @@ function showSolveDetail(solve) {
   });
 }
 
-closeDetailBtn.onclick = () => {
+function closeSolveDetail() {
+  activeDetailSolve = null;
   solveDetail.style.display = "none";
-};
+}
+
+async function deleteDetailSolve(solve) {
+  if (isSolving || !savedSolves.includes(solve)) return false;
+  const ok = await askUser(
+    "Smazat solve",
+    `Opravdu smazat čas ${formatCasRelace(Number(solve.time))} s? Zmizí i z grafu a statistik relace.`,
+    "danger", "Smazat"
+  );
+  if (!ok || isSolving) return false;
+  const next = withoutSolveDetail(pokusyRelace, savedSolves, solve);
+  if (!next.removed) return false;
+  try {
+    persistSessionPair(next.rows, next.details);
+  } catch (error) {
+    console.error("Mazání detailu selhalo:", error);
+    showNotice("Mazání se nepodařilo", "Čas se nepodařilo bezpečně uložit. Zkus to znovu po uvolnění místa.", "danger", "!");
+    return false;
+  }
+  if (activeDetailSolve === solve) closeSolveDetail();
+  vykresliStatistikyRelace();
+  refreshAll();
+  sessionHistoryUI?.refresh();
+  return true;
+}
+
+closeDetailBtn.onclick = closeSolveDetail;
+if (deleteDetailBtn) {
+  deleteDetailBtn.onclick = async () => {
+    const solve = activeDetailSolve;
+    if (!solve || deleteDetailBtn.disabled) return;
+    deleteDetailBtn.disabled = true;
+    try {
+      await deleteDetailSolve(solve);
+    } finally {
+      deleteDetailBtn.disabled = isSolving;
+    }
+  };
+}
 
 solveDetail.onclick = e => {
-  if (e.target === solveDetail) {
-    solveDetail.style.display = "none";
-  }
+  if (e.target === solveDetail) closeSolveDetail();
 };
 
 window.onresize = () => {

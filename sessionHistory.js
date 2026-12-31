@@ -111,6 +111,17 @@ export function withoutSessionRows(rows, details, removedRows) {
     remaining.some(r => linkedSolve(r, [s]) === s)) };
 }
 
+// Mazání přímo z detailu: odstraníme jen konkrétní otevřený objekt
+// a odpovídající session řádek, nikdy jiný solve se stejným časem.
+export function withoutSolveDetail(rows, details, solve) {
+  if (!details.includes(solve)) return { rows, details, removed: false };
+  return {
+    rows: rows.filter(row => linkedSolve(row, details) !== solve),
+    details: details.filter(item => item !== solve),
+    removed: true
+  };
+}
+
 export function summarizeSession(newestFirst, average) {
   const chronological = [...newestFirst].reverse();
   const times = chronological.map(r => r.cas);
