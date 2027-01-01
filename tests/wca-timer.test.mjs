@@ -102,8 +102,12 @@ const range=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,s
 // text or any foreground/border color. Cleanup restores the responsive size.
 const sizeProps = new Map();
 const visualTimer = {
-  dataset:{},style:{setProperty:(name,value)=>sizeProps.set(name,value),
-    removeProperty:name=>sizeProps.delete(name)},innerText:"42.50"
+  dataset:{},style:{
+    setProperty:(name,value,priority="")=>sizeProps.set(name,{value,priority}),
+    getPropertyValue:name=>sizeProps.get(name)?.value??"",
+    getPropertyPriority:name=>sizeProps.get(name)?.priority??"",
+    removeProperty:name=>sizeProps.delete(name)
+  },innerText:"42.50"
 };
 const visualStatus={innerText:"PŘIPRAVEN",style:{color:"#00e676"},addEventListener(){}};
 let visualCallbacks;
@@ -117,12 +121,21 @@ vm.runInContext(range("function setupGlobalControls()","function setupProfileBut
 visualCallbacks.onHoldChange("holding");
 assert.equal(sizeProps.size,0);assert.equal(visualTimer.dataset.manualHold,undefined);
 visualCallbacks.onHoldChange("ready");
-assert.equal(sizeProps.get("--manual-timer-ready-size"),"76px");
+assert.deepEqual(sizeProps.get("font-size"),{value:"76px",priority:"important"});
 assert.equal(visualTimer.dataset.manualHold,"ready");
 assert.equal(visualTimer.innerText,"42.50");
 assert.equal(visualStatus.innerText,"PŘIPRAVEN");assert.equal(visualStatus.style.color,"#00e676");
 visualCallbacks.onHoldChange("idle");
 assert.equal(sizeProps.size,0);assert.equal(visualTimer.dataset.manualHold,undefined);
+// Preserve the user's original inline Visual Debug font setting after release.
+visualTimer.style.setProperty("font-size","72px","important");
+visualCallbacks.onHoldChange("holding");
+assert.deepEqual(sizeProps.get("font-size"),{value:"72px",priority:"important"});
+visualCallbacks.onHoldChange("ready");
+visualCallbacks.onHoldChange("ready"); // repeated readiness cannot accumulate size
+assert.deepEqual(sizeProps.get("font-size"),{value:"76px",priority:"important"});
+visualCallbacks.onHoldChange("idle");
+assert.deepEqual(sizeProps.get("font-size"),{value:"72px",priority:"important"});
 const el=()=>({dataset:{},style:{},innerText:"",classList:{add(){}}});
 const runtime=vm.createContext({
   assert,console,...wca,

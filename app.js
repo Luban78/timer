@@ -3514,6 +3514,9 @@ function setupGlobalControls() {
     });
   }
 
+  // Dočasný inline font-size s prioritou important musí přebít i starší
+  // mobilní layout s dvojitým ID selektorem a Visual Debug nastavení.
+  let puvodniVelikostTimeru = null;
   manualTimerInput = installManualTimerInput({
     target: document,
     lifecycle: window,
@@ -3534,14 +3537,24 @@ function setupGlobalControls() {
       // Jediný signál připravenosti: číslice se po sekundě zvětší o 4 px.
       // Neměníme text stavu, barvu, rámeček ani rozměry okna timeru.
       if (phase === "ready") {
+        if (puvodniVelikostTimeru) return;
         const size = parseFloat(getComputedStyle(tpsDiv).fontSize);
-        if (Number.isFinite(size)) {
-          tpsDiv.style.setProperty("--manual-timer-ready-size", `${size + 4}px`);
+        if (Number.isFinite(size) && size > 0) {
+          puvodniVelikostTimeru = {
+            value: tpsDiv.style.getPropertyValue("font-size"),
+            priority: tpsDiv.style.getPropertyPriority("font-size")
+          };
+          tpsDiv.style.setProperty("font-size", `${size + 4}px`, "important");
           tpsDiv.dataset.manualHold = "ready";
         }
       } else {
         delete tpsDiv.dataset.manualHold;
-        tpsDiv.style.removeProperty("--manual-timer-ready-size");
+        if (puvodniVelikostTimeru) {
+          const { value, priority } = puvodniVelikostTimeru;
+          if (value) tpsDiv.style.setProperty("font-size", value, priority);
+          else tpsDiv.style.removeProperty("font-size");
+          puvodniVelikostTimeru = null;
+        }
       }
     }
   });

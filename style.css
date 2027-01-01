@@ -4177,9 +4177,6 @@ body.screen-timer.puzzle-wca #tps.wca-click-stop {
   user-select: none;
   -webkit-user-select: none;
 }
-body.screen-timer.puzzle-wca #tps[data-manual-hold="ready"] {
-  font-size: var(--manual-timer-ready-size) !important;
-}
 #solve-detail .solve-detail-header {
   display: flex;
   align-items: center;
