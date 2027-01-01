@@ -53,8 +53,8 @@ const input = installManualTimerInput({
 const down = extra => doc.emit("pointerdown",extra);
 const up = extra => doc.emit("pointerup",extra);
 assert.equal(down({target:"menu"}).consumed,false);
-down();advance(200);up();assert.equal(starts.length,0);assert.equal(phases.at(-1),"idle");
-down();advance(300);assert.equal(phases.at(-1),"ready");assert.equal(running,false);
+down();advance(999);up();assert.equal(starts.length,0);assert.equal(phases.at(-1),"idle");
+down();advance(999);assert.equal(phases.at(-1),"holding");advance(1);assert.equal(phases.at(-1),"ready");assert.equal(running,false);
 advance(60);up();assert.equal(starts.at(-1),clock);assert.equal(running,true);
 assert.equal(doc.emit("click").consumed,true);
 advance(900);
@@ -62,20 +62,20 @@ assert.equal(down({target:"menu"}).consumed,true);assert.equal(stops.at(-1),cloc
 up({target:"menu"});assert.equal(doc.emit("click",{target:"menu"}).consumed,true);
 assert.equal(starts.length,1);assert.equal(stops.length,1);
 assert.equal(down({target:"menu"}).consumed,false);assert.equal(doc.emit("click",{target:"menu"}).consumed,false);
-down();advance(350);doc.emit("pointercancel");up();assert.equal(starts.length,1);
+down();advance(1050);doc.emit("pointercancel");up();assert.equal(starts.length,1);
 down();advance(100);doc.emit("pointermove",{clientX:80});advance(400);up();assert.equal(starts.length,1);
-down();advance(350);allowed=false;up();assert.equal(starts.length,1);allowed=true;
-down();advance(350);win.emit("blur");up();assert.equal(starts.length,1);
-down();advance(350);input.cancel();up();assert.equal(starts.length,1);
+down();advance(1050);allowed=false;up();assert.equal(starts.length,1);allowed=true;
+down();advance(1050);win.emit("blur");up();assert.equal(starts.length,1);
+down();advance(1050);input.cancel();up();assert.equal(starts.length,1);
 // Stop does not become start on a long-held stop gesture.
-down();advance(350);up();advance(50);down({target:"history"});advance(650);up();assert.equal(starts.length,2);assert.equal(stops.length,2);
+down();advance(1050);up();advance(50);down({target:"history"});advance(650);up();assert.equal(starts.length,2);assert.equal(stops.length,2);
 // Space works on desktop; auto-repeat is ignored.
 const space = {key:" ",code:"Space"};
-doc.emit("keydown",space);advance(300);doc.emit("keydown",{...space,repeat:true});assert.equal(running,false);
+doc.emit("keydown",space);advance(1000);doc.emit("keydown",{...space,repeat:true});assert.equal(running,false);
 doc.emit("keyup",space);assert.equal(starts.length,3);advance(1000);
 doc.emit("keydown",space);doc.emit("keydown",{...space,repeat:true});doc.emit("keyup",space);
 assert.equal(stops.length,3);assert.equal(starts.length,3);
-mode="smart";down();advance(400);up();assert.equal(starts.length,3);
+mode="smart";down();advance(1100);up();assert.equal(starts.length,3);
 running=true;assert.equal(down({target:"menu"}).consumed,false);assert.equal(running,true);
 down({target:"timer"});up();assert.equal(stops.length,4);
 
@@ -98,6 +98,31 @@ assert.deepEqual(next.rows,rows);assert.deepEqual(next.details,[a,b,c]);
 // scramble must be prepared for both manual and automatic completions.
 const source=fs.readFileSync(new URL("../app.js",import.meta.url),"utf8");
 const range=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
+// The hold indication changes only the font size, never the existing status
+// text or any foreground/border color. Cleanup restores the responsive size.
+const sizeProps = new Map();
+const visualTimer = {
+  dataset:{},style:{setProperty:(name,value)=>sizeProps.set(name,value),
+    removeProperty:name=>sizeProps.delete(name)},innerText:"42.50"
+};
+const visualStatus={innerText:"PŘIPRAVEN",style:{color:"#00e676"},addEventListener(){}};
+let visualCallbacks;
+const visual=vm.createContext({
+  document:{addEventListener(){}},window:{},tpsDiv:visualTimer,stateMsg:visualStatus,
+  ovladejTrainerStav(){},installManualTimerInput:config=>(visualCallbacks=config,{}),
+  getComputedStyle:()=>({fontSize:"72px"}),manualTimerInput:null,
+  lzeRucneSpustitWca:()=>true
+});
+vm.runInContext(range("function setupGlobalControls()","function setupProfileButtons()")+"\nsetupGlobalControls();",visual);
+visualCallbacks.onHoldChange("holding");
+assert.equal(sizeProps.size,0);assert.equal(visualTimer.dataset.manualHold,undefined);
+visualCallbacks.onHoldChange("ready");
+assert.equal(sizeProps.get("--manual-timer-ready-size"),"76px");
+assert.equal(visualTimer.dataset.manualHold,"ready");
+assert.equal(visualTimer.innerText,"42.50");
+assert.equal(visualStatus.innerText,"PŘIPRAVEN");assert.equal(visualStatus.style.color,"#00e676");
+visualCallbacks.onHoldChange("idle");
+assert.equal(sizeProps.size,0);assert.equal(visualTimer.dataset.manualHold,undefined);
 const el=()=>({dataset:{},style:{},innerText:"",classList:{add(){}}});
 const runtime=vm.createContext({
   assert,console,...wca,

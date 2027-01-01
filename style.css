@@ -4177,14 +4177,8 @@ body.screen-timer.puzzle-wca #tps.wca-click-stop {
   user-select: none;
   -webkit-user-select: none;
 }
-body.screen-timer.puzzle-wca #tps[data-manual-hold="holding"] {
-  color: #ff5268 !important;
-  border-color: #ff5268 !important;
-}
 body.screen-timer.puzzle-wca #tps[data-manual-hold="ready"] {
-  color: var(--green) !important;
-  border-color: var(--green) !important;
-  box-shadow: inset 0 0 18px rgba(0,230,118,.2) !important;
+  font-size: var(--manual-timer-ready-size) !important;
 }
 #solve-detail .solve-detail-header {
   display: flex;

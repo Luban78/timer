@@ -2,7 +2,7 @@
 export function installManualTimerInput({
   target, lifecycle = target, canStart, canStop, isStartAllowed,
   onStart, onStop, onHoldChange,
-  holdMs = 300, now = () => performance.now(),
+  holdMs = 1000, now = () => performance.now(),
   setTimer = setTimeout, clearTimer = clearTimeout
 }) {
   let hold = null;

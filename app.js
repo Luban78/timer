@@ -101,7 +101,7 @@ import {
   sessionRows, matchesScope, reconcileSessions, linkedSolve,
   withoutSessionRows, withoutSolveDetail, createSessionHistory
 } from "./sessionHistory.js?v=39";
-import { installManualTimerInput } from "./manualTimerInput.js?v=39";
+import { installManualTimerInput } from "./manualTimerInput.js?v=40";
 import { loadSolves, saveSolves, loadProfile, saveProfile } from "./storage.js";
 import { connectCube } from "./cubeConnection.js?v=14";
 import { pllAlgs, ollAlgs, getActivePllAlg, getActiveOllAlg } from "./algorithms.js?v=n-perm-v33";
@@ -2568,7 +2568,7 @@ function setWcaStopFallbackEnabled(enabled) {
   if (active || manualReady) {
     tpsDiv.setAttribute("role", "button");
     tpsDiv.setAttribute("tabindex", "0");
-    const label = manualReady ? "Přidrž čas a po zezelenání pusť" :
+    const label = manualReady ? "Přidrž čas jednu sekundu a uvolni" :
       cubeMode === "normal" ? "Klepnutím kamkoli zastavíš čas" : "Záložní zastavení WCA času";
     tpsDiv.setAttribute("aria-label", label);
     tpsDiv.title = label;
@@ -3514,7 +3514,6 @@ function setupGlobalControls() {
     });
   }
 
-  let puvodniStav = null;
   manualTimerInput = installManualTimerInput({
     target: document,
     lifecycle: window,
@@ -3532,19 +3531,18 @@ function setupGlobalControls() {
     },
     onStop: now => manualStop(now),
     onHoldChange: phase => {
-      if (phase === "idle") {
-        delete tpsDiv.dataset.manualHold;
-        if (puvodniStav) {
-          stateMsg.innerText = puvodniStav.text;
-          stateMsg.style.color = puvodniStav.color;
-          puvodniStav = null;
+      // Jediný signál připravenosti: číslice se po sekundě zvětší o 4 px.
+      // Neměníme text stavu, barvu, rámeček ani rozměry okna timeru.
+      if (phase === "ready") {
+        const size = parseFloat(getComputedStyle(tpsDiv).fontSize);
+        if (Number.isFinite(size)) {
+          tpsDiv.style.setProperty("--manual-timer-ready-size", `${size + 4}px`);
+          tpsDiv.dataset.manualHold = "ready";
         }
-        return;
+      } else {
+        delete tpsDiv.dataset.manualHold;
+        tpsDiv.style.removeProperty("--manual-timer-ready-size");
       }
-      if (!puvodniStav) puvodniStav = { text: stateMsg.innerText, color: stateMsg.style.color };
-      tpsDiv.dataset.manualHold = phase;
-      stateMsg.innerText = phase === "ready" ? "PUSŤ" : "DRŽ";
-      stateMsg.style.color = phase === "ready" ? "#00e676" : "#ff5268";
     }
   });
 
