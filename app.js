@@ -101,7 +101,7 @@ import {
   sessionRows, matchesScope, reconcileSessions, linkedSolve,
   withoutSessionRows, withoutSolveDetail, createSessionHistory
 } from "./sessionHistory.js?v=39";
-import { installManualTimerInput } from "./manualTimerInput.js?v=40";
+import { installManualTimerInput } from "./manualTimerInput.js?v=42";
 import { loadSolves, saveSolves, loadProfile, saveProfile } from "./storage.js";
 import { connectCube } from "./cubeConnection.js?v=14";
 import { pllAlgs, ollAlgs, getActivePllAlg, getActiveOllAlg } from "./algorithms.js?v=n-perm-v33";
@@ -2568,7 +2568,7 @@ function setWcaStopFallbackEnabled(enabled) {
   if (active || manualReady) {
     tpsDiv.setAttribute("role", "button");
     tpsDiv.setAttribute("tabindex", "0");
-    const label = manualReady ? "Přidrž čas jednu sekundu a uvolni" :
+    const label = manualReady ? "Přidrž čas půl sekundy a uvolni" :
       cubeMode === "normal" ? "Klepnutím kamkoli zastavíš čas" : "Záložní zastavení WCA času";
     tpsDiv.setAttribute("aria-label", label);
     tpsDiv.title = label;
@@ -3534,7 +3534,7 @@ function setupGlobalControls() {
     },
     onStop: now => manualStop(now),
     onHoldChange: phase => {
-      // Jediný signál připravenosti: číslice se po sekundě zvětší o 4 px.
+      // Jediný signál připravenosti: číslice se po půl sekundě zvětší o 8 px.
       // Neměníme text stavu, barvu, rámeček ani rozměry okna timeru.
       if (phase === "ready") {
         if (puvodniVelikostTimeru) return;
@@ -3544,7 +3544,7 @@ function setupGlobalControls() {
             value: tpsDiv.style.getPropertyValue("font-size"),
             priority: tpsDiv.style.getPropertyPriority("font-size")
           };
-          tpsDiv.style.setProperty("font-size", `${size + 4}px`, "important");
+          tpsDiv.style.setProperty("font-size", `${size + 8}px`, "important");
           tpsDiv.dataset.manualHold = "ready";
         }
       } else {

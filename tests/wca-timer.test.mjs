@@ -53,8 +53,8 @@ const input = installManualTimerInput({
 const down = extra => doc.emit("pointerdown",extra);
 const up = extra => doc.emit("pointerup",extra);
 assert.equal(down({target:"menu"}).consumed,false);
-down();advance(999);up();assert.equal(starts.length,0);assert.equal(phases.at(-1),"idle");
-down();advance(999);assert.equal(phases.at(-1),"holding");advance(1);assert.equal(phases.at(-1),"ready");assert.equal(running,false);
+down();advance(499);up();assert.equal(starts.length,0);assert.equal(phases.at(-1),"idle");
+down();advance(499);assert.equal(phases.at(-1),"holding");advance(1);assert.equal(phases.at(-1),"ready");assert.equal(running,false);
 advance(60);up();assert.equal(starts.at(-1),clock);assert.equal(running,true);
 assert.equal(doc.emit("click").consumed,true);
 advance(900);
@@ -62,16 +62,16 @@ assert.equal(down({target:"menu"}).consumed,true);assert.equal(stops.at(-1),cloc
 up({target:"menu"});assert.equal(doc.emit("click",{target:"menu"}).consumed,true);
 assert.equal(starts.length,1);assert.equal(stops.length,1);
 assert.equal(down({target:"menu"}).consumed,false);assert.equal(doc.emit("click",{target:"menu"}).consumed,false);
-down();advance(1050);doc.emit("pointercancel");up();assert.equal(starts.length,1);
+down();advance(550);doc.emit("pointercancel");up();assert.equal(starts.length,1);
 down();advance(100);doc.emit("pointermove",{clientX:80});advance(400);up();assert.equal(starts.length,1);
-down();advance(1050);allowed=false;up();assert.equal(starts.length,1);allowed=true;
-down();advance(1050);win.emit("blur");up();assert.equal(starts.length,1);
-down();advance(1050);input.cancel();up();assert.equal(starts.length,1);
+down();advance(550);allowed=false;up();assert.equal(starts.length,1);allowed=true;
+down();advance(550);win.emit("blur");up();assert.equal(starts.length,1);
+down();advance(550);input.cancel();up();assert.equal(starts.length,1);
 // Stop does not become start on a long-held stop gesture.
-down();advance(1050);up();advance(50);down({target:"history"});advance(650);up();assert.equal(starts.length,2);assert.equal(stops.length,2);
+down();advance(550);up();advance(50);down({target:"history"});advance(650);up();assert.equal(starts.length,2);assert.equal(stops.length,2);
 // Space works on desktop; auto-repeat is ignored.
 const space = {key:" ",code:"Space"};
-doc.emit("keydown",space);advance(1000);doc.emit("keydown",{...space,repeat:true});assert.equal(running,false);
+doc.emit("keydown",space);advance(500);doc.emit("keydown",{...space,repeat:true});assert.equal(running,false);
 doc.emit("keyup",space);assert.equal(starts.length,3);advance(1000);
 doc.emit("keydown",space);doc.emit("keydown",{...space,repeat:true});doc.emit("keyup",space);
 assert.equal(stops.length,3);assert.equal(starts.length,3);
@@ -121,7 +121,7 @@ vm.runInContext(range("function setupGlobalControls()","function setupProfileBut
 visualCallbacks.onHoldChange("holding");
 assert.equal(sizeProps.size,0);assert.equal(visualTimer.dataset.manualHold,undefined);
 visualCallbacks.onHoldChange("ready");
-assert.deepEqual(sizeProps.get("font-size"),{value:"76px",priority:"important"});
+assert.deepEqual(sizeProps.get("font-size"),{value:"80px",priority:"important"});
 assert.equal(visualTimer.dataset.manualHold,"ready");
 assert.equal(visualTimer.innerText,"42.50");
 assert.equal(visualStatus.innerText,"PŘIPRAVEN");assert.equal(visualStatus.style.color,"#00e676");
@@ -133,7 +133,7 @@ visualCallbacks.onHoldChange("holding");
 assert.deepEqual(sizeProps.get("font-size"),{value:"72px",priority:"important"});
 visualCallbacks.onHoldChange("ready");
 visualCallbacks.onHoldChange("ready"); // repeated readiness cannot accumulate size
-assert.deepEqual(sizeProps.get("font-size"),{value:"76px",priority:"important"});
+assert.deepEqual(sizeProps.get("font-size"),{value:"80px",priority:"important"});
 visualCallbacks.onHoldChange("idle");
 assert.deepEqual(sizeProps.get("font-size"),{value:"72px",priority:"important"});
 const el=()=>({dataset:{},style:{},innerText:"",classList:{add(){}}});
